@@ -1,0 +1,92 @@
+name: Container Foundation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docker/**"
+      - "scripts/container_image_guard.py"
+      - "scripts/container-supply-chain.ps1"
+      - "scripts/service-image-contract.ps1"
+      - "scripts/tests/test_m11_container_foundation.py"
+      - ".github/workflows/container-foundation-ci.yml"
+      - ".github/workflows/service-image-publish.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "docker/**"
+      - "scripts/container_image_guard.py"
+      - "scripts/container-supply-chain.ps1"
+      - "scripts/service-image-contract.ps1"
+      - "scripts/tests/test_m11_container_foundation.py"
+      - ".github/workflows/container-foundation-ci.yml"
+      - ".github/workflows/service-image-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Docker Buildx
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install Syft
+        if: github.event_name != 'pull_request'
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.48.0
+
+      - name: Install Trivy
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.72.0
+          cache: true
+
+      - name: Install Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.2
+
+      - name: Verify static container contract
+        run: |
+          python scripts/container_image_guard.py
+          python -m unittest scripts.tests.test_m11_container_foundation
+
+      - name: Build and verify runtime foundation
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          ./scripts/container-supply-chain.ps1 -OutputDirectory target/container-foundation
+
+      - name: Build and verify five service images
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          ./scripts/service-image-contract.ps1 -OutputDirectory target/service-images
+
+      - name: Upload supply-chain evidence
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-foundation
+          path: |
+            target/container-foundation/
+            target/service-images/
+          if-no-files-found: error
+          retention-days: 14

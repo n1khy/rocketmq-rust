@@ -1,0 +1,75 @@
+{
+  "name": "rocketmq-rust-website",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "docusaurus": "docusaurus",
+    "start": "docusaurus start",
+    "start:zh": "docusaurus start --locale zh-CN",
+    "build": "docusaurus build",
+    "swizzle": "docusaurus swizzle",
+    "deploy": "docusaurus deploy",
+    "clear": "docusaurus clear",
+    "serve": "docusaurus serve",
+    "write-translations": "docusaurus write-translations",
+    "write-heading-ids": "docusaurus write-heading-ids",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@docusaurus/core": "^3.9.2",
+    "@docusaurus/preset-classic": "^3.9.2",
+    "@docusaurus/theme-classic": "^3.9.2",
+    "@docusaurus/theme-mermaid": "^3.9.2",
+    "@docusaurus/utils": "^3.9.2",
+    "@mdx-js/react": "^3.0.0",
+    "clsx": "^2.1.0",
+    "fflate": "^0.8.3",
+    "nanotar": "^0.3.0",
+    "prism-react-renderer": "^2.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@docusaurus/module-type-aliases": "^3.9.2",
+    "@docusaurus/tsconfig": "^3.9.2",
+    "@docusaurus/types": "^3.9.2",
+    "typescript": "^5.3.3"
+  },
+  "browserslist": {
+    "production": [
+      ">0.5%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  },
+  "engines": {
+    "node": ">=22.12.0",
+    "npm": ">=9.0"
+  },
+  "overrides": {
+    "@docusaurus/core": {
+      "tinypool": "^2.1.2"
+    },
+    "@docusaurus/theme-mermaid": {
+      "mermaid": {
+        ".": "^11.17.2",
+        "katex": "^0.18.2"
+      }
+    },
+    "cheerio-select@^2": "git+https://github.com/cheeriojs/cheerio-select.git#1e639953bb5c909173f3ddf22210a0a18e782361",
+    "css-select@^4 || ^7": "7.0.0",
+    "domutils@>=2 <5": "4.1.2",
+    "sockjs": {
+      "uuid": "^11.1.1",
+      "websocket-driver": "^0.8.3"
+    },
+    "serialize-javascript@^6.0.0": "^7.1.3",
+    "css-what": "8.1.0",
+    "parse5@^7.0.0": "8.1.1"
+  }
+}

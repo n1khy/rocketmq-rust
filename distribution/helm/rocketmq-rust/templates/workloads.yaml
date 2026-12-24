@@ -1,0 +1,540 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-broker
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "broker") | indent 4 }}
+spec:
+  serviceName: rocketmq-broker-headless
+  replicas: {{ .Values.services.broker.replicas }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+{{ include "rocketmq.selectorLabels" (dict "root" . "service" "broker") | indent 6 }}
+  template:
+    metadata:
+      annotations:
+{{ include "rocketmq.releaseAnnotations" . | indent 8 }}
+      labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "broker") | indent 8 }}
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range . }}
+        - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{ include "rocketmq.podSecurityContext" . | indent 8 }}
+{{- with (include "rocketmq.topology" (dict "root" . "service" "broker") | trim) }}
+{{ . | nindent 6 }}
+{{- end }}
+      containers:
+        - name: broker
+          image: {{ include "rocketmq.image" (dict "service" "broker" "image" .Values.services.broker.image) | quote }}
+          imagePullPolicy: {{ .Values.services.broker.image.pullPolicy }}
+          args: ["--configFile", "/etc/rocketmq/broker.toml"]
+          env:
+{{ include "rocketmq.lifecycleEnv" . | indent 12 }}
+{{ include "rocketmq.releaseIdentityEnv" . | indent 12 }}
+{{ with (include "rocketmq.observabilityEnvironmentOverrides" . | trim) }}{{ . | nindent 12 }}{{ end }}
+{{ if .Values.global.runtimeDiagnostics.enabled }}{{ include "rocketmq.runtimeDiagnosticsEnv" . | indent 12 }}{{ end }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/broker}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-broker}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+{{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP}
+{{- end }}
+{{- if .Values.global.runtimeDiagnostics.enabled }}
+            - {name: runtime-diag, containerPort: {{ .Values.global.runtimeDiagnostics.port }}, protocol: TCP}
+{{- end }}
+            - {name: remoting, containerPort: 10911, protocol: TCP}
+            - {name: ha, containerPort: 10912, protocol: TCP}
+{{ include "rocketmq.lifecycleProbes" . | indent 10 }}
+          resources:
+{{ toYaml .Values.services.broker.resources | indent 12 }}
+          securityContext:
+{{ include "rocketmq.containerSecurityContext" . | indent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rocketmq/broker.toml
+              subPathExpr: $(POD_NAME).toml
+              readOnly: true
+{{- if .Values.maintenance.enabled }}
+            - name: maintenance-policy
+              mountPath: {{ .Values.maintenance.mountPath }}
+              subPath: {{ .Values.maintenance.policyKey }}
+              readOnly: true
+{{- end }}
+            - {name: data, mountPath: /var/lib/rocketmq}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-broker-config
+{{- if .Values.maintenance.enabled }}
+        - name: maintenance-policy
+          configMap:
+            name: {{ .Values.maintenance.configMapName }}
+            items:
+              - key: {{ .Values.maintenance.policyKey }}
+                path: {{ .Values.maintenance.policyKey }}
+{{- end }}
+{{- if not .Values.services.broker.persistence.enabled }}
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.services.broker.persistence.size }}
+{{- end }}
+        - name: runtime-secrets
+{{- include "rocketmq.secretVolume" . | nindent 10 }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+{{- if .Values.services.broker.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "broker") | indent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ required "services.broker.persistence.storageClassName is required" .Values.services.broker.persistence.storageClassName | quote }}
+        resources:
+          requests:
+            storage: {{ .Values.services.broker.persistence.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-namesrv
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "namesrv") | indent 4 }}
+spec:
+  serviceName: rocketmq-namesrv-headless
+  replicas: {{ .Values.services.namesrv.replicas }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+{{ include "rocketmq.selectorLabels" (dict "root" . "service" "namesrv") | indent 6 }}
+  template:
+    metadata:
+      annotations:
+{{ include "rocketmq.releaseAnnotations" . | indent 8 }}
+      labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "namesrv") | indent 8 }}
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range . }}
+        - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{ include "rocketmq.podSecurityContext" . | indent 8 }}
+{{- with (include "rocketmq.topology" (dict "root" . "service" "namesrv") | trim) }}
+{{ . | nindent 6 }}
+{{- end }}
+      containers:
+        - name: namesrv
+          image: {{ include "rocketmq.image" (dict "service" "namesrv" "image" .Values.services.namesrv.image) | quote }}
+          imagePullPolicy: {{ .Values.services.namesrv.image.pullPolicy }}
+          args: ["--configFile", "/etc/rocketmq/namesrv.toml"]
+          env:
+{{ include "rocketmq.lifecycleEnv" . | indent 12 }}
+{{ include "rocketmq.releaseIdentityEnv" . | indent 12 }}
+{{ with (include "rocketmq.observabilityEnvironmentOverrides" . | trim) }}{{ . | nindent 12 }}{{ end }}
+{{ if .Values.global.runtimeDiagnostics.enabled }}{{ include "rocketmq.runtimeDiagnosticsEnv" . | indent 12 }}{{ end }}
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/namesrv}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-namesrv}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+{{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP}
+{{- end }}
+{{- if .Values.global.runtimeDiagnostics.enabled }}
+            - {name: runtime-diag, containerPort: {{ .Values.global.runtimeDiagnostics.port }}, protocol: TCP}
+{{- end }}
+            - {name: remoting, containerPort: 9876, protocol: TCP}
+{{ include "rocketmq.lifecycleProbes" . | indent 10 }}
+          resources:
+{{ toYaml .Values.services.namesrv.resources | indent 12 }}
+          securityContext:
+{{ include "rocketmq.containerSecurityContext" . | indent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/namesrv.toml, subPath: namesrv.toml, readOnly: true}
+            - {name: data, mountPath: /var/lib/rocketmq/namesrv}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-namesrv-config
+{{- if not .Values.services.namesrv.persistence.enabled }}
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.services.namesrv.persistence.size }}
+{{- end }}
+        - name: runtime-secrets
+{{- include "rocketmq.secretVolume" . | nindent 10 }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+{{- if .Values.services.namesrv.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "namesrv") | indent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ required "services.namesrv.persistence.storageClassName is required" .Values.services.namesrv.persistence.storageClassName | quote }}
+        resources:
+          requests:
+            storage: {{ .Values.services.namesrv.persistence.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "controller") | indent 4 }}
+spec:
+  serviceName: rocketmq-controller-headless
+  replicas: {{ .Values.services.controller.replicas }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+{{ include "rocketmq.selectorLabels" (dict "root" . "service" "controller") | indent 6 }}
+  template:
+    metadata:
+      annotations:
+{{ include "rocketmq.releaseAnnotations" . | indent 8 }}
+      labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "controller") | indent 8 }}
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range . }}
+        - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{ include "rocketmq.podSecurityContext" . | indent 8 }}
+{{- with (include "rocketmq.topology" (dict "root" . "service" "controller") | trim) }}
+{{ . | nindent 6 }}
+{{- end }}
+      containers:
+        - name: controller
+          image: {{ include "rocketmq.image" (dict "service" "controller" "image" .Values.services.controller.image) | quote }}
+          imagePullPolicy: {{ .Values.services.controller.image.pullPolicy }}
+          args: ["--config-file", "/etc/rocketmq/controller-config/$(POD_NAME).toml"]
+          env:
+{{ include "rocketmq.lifecycleEnv" . | indent 12 }}
+{{ include "rocketmq.releaseIdentityEnv" . | indent 12 }}
+{{ with (include "rocketmq.observabilityEnvironmentOverrides" . | trim) }}{{ . | nindent 12 }}{{ end }}
+{{ if .Values.global.runtimeDiagnostics.enabled }}{{ include "rocketmq.runtimeDiagnosticsEnv" . | indent 12 }}{{ end }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/controller}
+            - {name: ROCKETMQ_CONTROLLER_RAFT_BIND_ADDR, value: "0.0.0.0:60110"}
+            - {name: ROCKETMQ_CONTROLLER_AUTO_INITIALIZE_CLUSTER, value: {{ .Values.services.controller.autoInitializeCluster | quote }}}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-controller}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+{{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP}
+{{- end }}
+{{- if .Values.global.runtimeDiagnostics.enabled }}
+            - {name: runtime-diag, containerPort: {{ .Values.global.runtimeDiagnostics.port }}, protocol: TCP}
+{{- end }}
+            - {name: remoting, containerPort: 60109, protocol: TCP}
+            - {name: raft, containerPort: 60110, protocol: TCP}
+{{ include "rocketmq.lifecycleProbes" . | indent 10 }}
+          resources:
+{{ toYaml .Values.services.controller.resources | indent 12 }}
+          securityContext:
+{{ include "rocketmq.containerSecurityContext" . | indent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rocketmq/controller-config
+              readOnly: true
+{{- if .Values.maintenance.enabled }}
+            - name: maintenance-policy
+              mountPath: {{ .Values.maintenance.mountPath }}
+              subPath: {{ .Values.maintenance.policyKey }}
+              readOnly: true
+{{- end }}
+            - {name: data, mountPath: /var/lib/rocketmq/controller}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-controller-config
+{{- if .Values.maintenance.enabled }}
+        - name: maintenance-policy
+          configMap:
+            name: {{ .Values.maintenance.configMapName }}
+            items:
+              - key: {{ .Values.maintenance.policyKey }}
+                path: {{ .Values.maintenance.policyKey }}
+{{- end }}
+{{- if not .Values.services.controller.persistence.enabled }}
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.services.controller.persistence.size }}
+{{- end }}
+        - name: runtime-secrets
+{{- include "rocketmq.secretVolume" . | nindent 10 }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+{{- if .Values.services.controller.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "controller") | indent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ required "services.controller.persistence.storageClassName is required" .Values.services.controller.persistence.storageClassName | quote }}
+        resources:
+          requests:
+            storage: {{ .Values.services.controller.persistence.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rocketmq-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "proxy") | indent 4 }}
+spec:
+  replicas: {{ .Values.services.proxy.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+{{ include "rocketmq.selectorLabels" (dict "root" . "service" "proxy") | indent 6 }}
+  template:
+    metadata:
+      annotations:
+{{ include "rocketmq.releaseAnnotations" . | indent 8 }}
+      labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "proxy") | indent 8 }}
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range . }}
+        - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{ include "rocketmq.podSecurityContext" . | indent 8 }}
+{{- with (include "rocketmq.topology" (dict "root" . "service" "proxy") | trim) }}
+{{ . | nindent 6 }}
+{{- end }}
+      containers:
+        - name: proxy
+          image: {{ include "rocketmq.image" (dict "service" "proxy" "image" .Values.services.proxy.image) | quote }}
+          imagePullPolicy: {{ .Values.services.proxy.image.pullPolicy }}
+          args: ["--config", "/etc/rocketmq/proxy.toml"]
+          env:
+{{ include "rocketmq.lifecycleEnv" . | indent 12 }}
+{{ include "rocketmq.releaseIdentityEnv" . | indent 12 }}
+{{ with (include "rocketmq.observabilityEnvironmentOverrides" . | trim) }}{{ . | nindent 12 }}{{ end }}
+{{ if .Values.global.runtimeDiagnostics.enabled }}{{ include "rocketmq.runtimeDiagnosticsEnv" . | indent 12 }}{{ end }}
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/proxy}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-proxy}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+{{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP}
+{{- end }}
+{{- if .Values.global.runtimeDiagnostics.enabled }}
+            - {name: runtime-diag, containerPort: {{ .Values.global.runtimeDiagnostics.port }}, protocol: TCP}
+{{- end }}
+            - {name: remoting, containerPort: 8080, protocol: TCP}
+            - {name: grpc, containerPort: 8081, protocol: TCP}
+{{ include "rocketmq.lifecycleProbes" . | indent 10 }}
+          resources:
+{{ toYaml .Values.services.proxy.resources | indent 12 }}
+          securityContext:
+{{ include "rocketmq.containerSecurityContext" . | indent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/proxy.toml, subPath: proxy.toml, readOnly: true}
+            - {name: data, mountPath: /var/lib/rocketmq/proxy}
+{{- if .Values.services.proxy.innerCredentials.enabled }}
+            - {name: proxy-inner-credentials, mountPath: /var/lib/rocketmq/proxy/conf, readOnly: true}
+{{- end }}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-proxy-config
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi
+{{- if .Values.services.proxy.innerCredentials.enabled }}
+        - name: proxy-inner-credentials
+          secret:
+            secretName: {{ required "services.proxy.innerCredentials.secretName is required when inner credentials are enabled" .Values.services.proxy.innerCredentials.secretName | quote }}
+            optional: false
+            defaultMode: 0440
+            items:
+              - key: {{ required "services.proxy.innerCredentials.secretKey is required when inner credentials are enabled" .Values.services.proxy.innerCredentials.secretKey | quote }}
+                path: tools.yml
+{{- end }}
+        - name: runtime-secrets
+{{- include "rocketmq.secretVolume" . | nindent 10 }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+---
+{{- if .Values.services.mcp.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rocketmq-mcp-audit
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "mcp") | indent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+    rocketmqrust.com/persisted-format: mcp-audit-v1
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ required "services.mcp.persistence.storageClassName is required" .Values.services.mcp.persistence.storageClassName | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.services.mcp.persistence.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rocketmq-mcp
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "mcp") | indent 4 }}
+spec:
+  replicas: {{ .Values.services.mcp.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+{{ include "rocketmq.selectorLabels" (dict "root" . "service" "mcp") | indent 6 }}
+  template:
+    metadata:
+      annotations:
+{{ include "rocketmq.releaseAnnotations" . | indent 8 }}
+      labels:
+{{ include "rocketmq.labels" (dict "root" . "service" "mcp") | indent 8 }}
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+{{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range . }}
+        - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{ include "rocketmq.podSecurityContext" . | indent 8 }}
+{{- with (include "rocketmq.topology" (dict "root" . "service" "mcp") | trim) }}
+{{ . | nindent 6 }}
+{{- end }}
+      containers:
+        - name: mcp
+          image: {{ include "rocketmq.image" (dict "service" "mcp" "image" .Values.services.mcp.image) | quote }}
+          imagePullPolicy: {{ .Values.services.mcp.image.pullPolicy }}
+          args: ["--config", "/etc/rocketmq/mcp.toml", "--transport", "streamable-http"]
+          env:
+{{ include "rocketmq.lifecycleEnv" . | indent 12 }}
+{{ include "rocketmq.releaseIdentityEnv" . | indent 12 }}
+{{ with (include "rocketmq.observabilityEnvironmentOverrides" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/mcp}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-mcp}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+{{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP}
+{{- end }}
+            - {name: https-mcp, containerPort: 8089, protocol: TCP}
+{{ include "rocketmq.lifecycleProbes" . | indent 10 }}
+          resources:
+{{ toYaml .Values.services.mcp.resources | indent 12 }}
+          securityContext:
+{{ include "rocketmq.containerSecurityContext" . | indent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/mcp.toml, subPath: mcp.toml, readOnly: true}
+            - {name: config, mountPath: /etc/rocketmq/permissions.toml, subPath: permissions.toml, readOnly: true}
+            - {name: audit, mountPath: /var/lib/rocketmq/mcp}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-mcp-config
+        - name: audit
+{{- if .Values.services.mcp.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: rocketmq-mcp-audit
+{{- else }}
+          emptyDir:
+            sizeLimit: {{ .Values.services.mcp.persistence.size }}
+{{- end }}
+        - name: runtime-secrets
+{{- include "rocketmq.secretVolume" . | nindent 10 }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi

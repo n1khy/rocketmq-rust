@@ -1,0 +1,307 @@
+// Copyright 2023 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use std::collections::HashMap;
+
+use cheetah_string::CheetahString;
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::protocol::fastjson::decode_with_numeric_keys;
+use crate::protocol::fastjson::quote_unquoted_numeric_object_keys;
+use crate::protocol::route::route_data_view::BrokerData;
+use crate::protocol::route::route_data_view::QueueData;
+use crate::protocol::route::topic_route_json;
+use crate::protocol::route::topic_route_json::MapKeyOrder;
+use crate::protocol::static_topic::topic_queue_mapping_info::TopicQueueMappingInfo;
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default, Eq, PartialEq)]
+pub struct TopicRouteData {
+    #[serde(rename = "orderTopicConf")]
+    pub order_topic_conf: Option<CheetahString>,
+    #[serde(rename = "queueDatas")]
+    pub queue_datas: Vec<QueueData>,
+    #[serde(rename = "brokerDatas")]
+    pub broker_datas: Vec<BrokerData>,
+    #[serde(rename = "filterServerTable")]
+    pub filter_server_table: HashMap<CheetahString, Vec<CheetahString>>,
+    /// Java names this field `topicQueueMappingByBroker`; Java clients ignore any other name.
+    /// Earlier Rust NameServers wrote `topicQueueMappingInfo`, which still decodes.
+    #[serde(rename = "topicQueueMappingByBroker", alias = "topicQueueMappingInfo")]
+    pub topic_queue_mapping_by_broker: Option<HashMap<CheetahString, TopicQueueMappingInfo>>,
+}
+
+impl TopicRouteData {
+    /// Preserves field presence and duplicate keys for an observation decoder,
+    /// while reusing the legacy numeric-object-key compatibility normalization.
+    /// This does not deserialize or alter existing route/equality semantics.
+    #[must_use]
+    pub fn observation_json(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+        let input = std::str::from_utf8(bytes).ok()?;
+        Some(match quote_unquoted_numeric_object_keys(input) {
+            Some(normalized) => std::borrow::Cow::Owned(normalized),
+            None => std::borrow::Cow::Borrowed(input),
+        })
+    }
+
+    pub fn topic_route_data_changed(&self, old_data: Option<&TopicRouteData>) -> bool {
+        let Some(old_data) = old_data else { return true };
+        if self == old_data {
+            return false;
+        }
+        let mut now = TopicRouteData::from_existing(self);
+        let mut old = TopicRouteData::from_existing(old_data);
+        now.queue_datas.sort();
+        now.broker_datas.sort();
+        old.queue_datas.sort();
+        old.broker_datas.sort();
+        now != old
+    }
+
+    pub fn new() -> Self {
+        TopicRouteData {
+            order_topic_conf: None,
+            queue_datas: Vec::new(),
+            broker_datas: Vec::new(),
+            filter_server_table: HashMap::new(),
+            topic_queue_mapping_by_broker: None,
+        }
+    }
+
+    pub fn from_existing(topic_route_data: &TopicRouteData) -> Self {
+        TopicRouteData {
+            order_topic_conf: topic_route_data.order_topic_conf.clone(),
+            queue_datas: topic_route_data.queue_datas.clone(),
+            broker_datas: topic_route_data.broker_datas.clone(),
+            filter_server_table: topic_route_data.filter_server_table.clone(),
+            topic_queue_mapping_by_broker: topic_route_data.topic_queue_mapping_by_broker.clone(),
+        }
+    }
+
+    /// Encode route data using the Java `acceptStandardJsonOnly` semantics.
+    ///
+    /// The observable difference from the legacy path is deterministic map key ordering,
+    /// which mirrors Java's `MapSortField` behavior for route responses.
+    ///
+    /// # Errors
+    ///
+    /// This encoding does not fail; the `Result` is kept for existing callers.
+    pub fn encode_standard_json(&self) -> rocketmq_error::Result<Vec<u8>> {
+        Ok(topic_route_json::encode(self, MapKeyOrder::Sorted))
+    }
+
+    /// Encodes route data as the legacy JSON body, the bytes `serde_json` writes for it:
+    /// map keys stay in each map's iteration order and integer keys are quoted.
+    ///
+    /// Writes directly without serde's intermediate state, for per-request route responses.
+    #[must_use]
+    pub fn encode_legacy_json(&self) -> Vec<u8> {
+        topic_route_json::encode(self, MapKeyOrder::Iteration)
+    }
+
+    pub fn decode(bytes: &[u8]) -> rocketmq_error::Result<Self> {
+        decode_with_numeric_keys(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use serde_json;
+
+    use super::*;
+    use crate::protocol::route::route_data_view::BrokerData;
+
+    #[test]
+    fn serde_preserves_topic_route_data() {
+        let mut filter_server_table = HashMap::new();
+        filter_server_table.insert(CheetahString::from("key"), vec![CheetahString::from("value")]);
+        let mut topic_queue_mapping_by_broker = HashMap::new();
+        topic_queue_mapping_by_broker.insert(CheetahString::from("broker"), TopicQueueMappingInfo::default());
+        let topic_route_data = TopicRouteData {
+            order_topic_conf: Some(CheetahString::from("conf")),
+            queue_datas: vec![QueueData::default()],
+            broker_datas: vec![BrokerData::default()],
+            filter_server_table,
+            topic_queue_mapping_by_broker: Some(topic_queue_mapping_by_broker),
+        };
+        let serialized = serde_json::to_string(&topic_route_data).unwrap();
+        assert!(serialized.contains("\"orderTopicConf\":\"conf\""));
+        assert!(serialized.contains("\"queueDatas\":["));
+        assert!(serialized.contains("\"brokerDatas\":["));
+        assert!(serialized.contains("\"filterServerTable\":{\"key\":[\"value\"]}"));
+        assert!(serialized.contains("\"topicQueueMappingByBroker\":{\"broker\":{"));
+        assert!(!serialized.contains("topicQueueMappingInfo"));
+
+        let decoded = TopicRouteData::decode(serialized.as_bytes()).unwrap();
+        assert_eq!(decoded, topic_route_data);
+    }
+
+    #[test]
+    fn decode_java_route_without_acting_master_flag() {
+        let body = br#"{"brokerDatas":[{"brokerAddrs":{0:"127.0.0.1:10911"},"brokerName":"broker-a","cluster":"DefaultCluster"}],"filterServerTable":{},"queueDatas":[{"brokerName":"broker-a","perm":6,"readQueueNums":4,"topicSysFlag":0,"writeQueueNums":4}]}"#;
+        let route = TopicRouteData::decode(body).unwrap();
+
+        let broker = &route.broker_datas[0];
+        assert_eq!(broker.broker_addrs()[&0], "127.0.0.1:10911");
+        assert!(!broker.enable_acting_master());
+    }
+
+    #[test]
+    fn decode_java_fastjson_topic_route_data() {
+        let java_body = br#"{"brokerDatas":[{"brokerAddrs":{0:"127.0.0.1:10911"},"brokerName":"interopBroker","cluster":"DefaultCluster","enableActingMaster":false}],"filterServerTable":{},"queueDatas":[{"brokerName":"interopBroker","perm":6,"readQueueNums":4,"topicSysFlag":0,"writeQueueNums":4}],"topicQueueMappingByBroker":{"interopBroker":{"topic":"TopicA","scope":"ScopeA","totalQueues":4,"bname":"interopBroker","epoch":1,"dirty":false,"currIdMap":{0:0}}}}"#;
+
+        let decoded = TopicRouteData::decode(java_body).expect("decode Java fastjson route data");
+
+        assert_eq!(decoded.queue_datas.len(), 1);
+        assert_eq!(decoded.queue_datas[0].broker_name, CheetahString::from("interopBroker"));
+        assert_eq!(decoded.broker_datas.len(), 1);
+        assert_eq!(
+            decoded.broker_datas[0].broker_addrs().get(&0),
+            Some(&CheetahString::from("127.0.0.1:10911"))
+        );
+        let mapping = decoded
+            .topic_queue_mapping_by_broker
+            .as_ref()
+            .and_then(|items| items.get(&CheetahString::from("interopBroker")))
+            .expect("topicQueueMappingByBroker alias should decode");
+        assert_eq!(mapping.curr_id_map.as_ref().and_then(|items| items.get(&0)), Some(&0));
+    }
+
+    #[test]
+    fn encode_standard_json_sorts_nested_map_keys() {
+        let mut broker_addrs = HashMap::new();
+        broker_addrs.insert(10, CheetahString::from("10.0.0.10:10911"));
+        broker_addrs.insert(2, CheetahString::from("10.0.0.2:10911"));
+
+        let mut filter_server_table = HashMap::new();
+        filter_server_table.insert(CheetahString::from("z-broker"), vec![CheetahString::from("fs-z")]);
+        filter_server_table.insert(CheetahString::from("a-broker"), vec![CheetahString::from("fs-a")]);
+
+        let mut curr_id_map = HashMap::new();
+        curr_id_map.insert(8, 80);
+        curr_id_map.insert(1, 10);
+
+        let mut topic_queue_mapping_by_broker = HashMap::new();
+        topic_queue_mapping_by_broker.insert(
+            CheetahString::from("mapping-broker"),
+            TopicQueueMappingInfo {
+                topic: Some(CheetahString::from("TestTopic")),
+                scope: Some(CheetahString::from("scope-a")),
+                total_queues: 8,
+                bname: Some(CheetahString::from("broker-a")),
+                epoch: 3,
+                dirty: false,
+                curr_id_map: Some(curr_id_map),
+            },
+        );
+
+        let topic_route_data = TopicRouteData {
+            order_topic_conf: Some(CheetahString::from("order-conf")),
+            queue_datas: vec![QueueData::new(CheetahString::from("broker-a"), 4, 4, 6, 0)],
+            broker_datas: vec![BrokerData::new(
+                CheetahString::from("cluster-a"),
+                CheetahString::from("broker-a"),
+                broker_addrs,
+                Some(CheetahString::from("zone-a")),
+            )],
+            filter_server_table,
+            topic_queue_mapping_by_broker: Some(topic_queue_mapping_by_broker),
+        };
+
+        let encoded = String::from_utf8(topic_route_data.encode_standard_json().unwrap()).unwrap();
+        let broker_addrs_index = encoded.find("\"brokerAddrs\":{\"10\"").unwrap();
+        let broker_addrs_second_index = encoded.find("\"2\":\"10.0.0.2:10911\"").unwrap();
+        let filter_server_index = encoded.find("\"filterServerTable\":{\"a-broker\"").unwrap();
+        let filter_server_second_index = encoded.find("\"z-broker\":[\"fs-z\"]").unwrap();
+        let curr_id_map_index = encoded.find("\"currIdMap\":{\"1\":10").unwrap();
+        let curr_id_map_second_index = encoded.find("\"8\":80").unwrap();
+
+        assert!(broker_addrs_index < broker_addrs_second_index);
+        assert!(filter_server_index < filter_server_second_index);
+        assert!(curr_id_map_index < curr_id_map_second_index);
+        assert!(encoded.contains("\"topicQueueMappingByBroker\":{"));
+        assert!(!encoded.contains("topicQueueMappingInfo"));
+    }
+
+    #[test]
+    fn decode_accepts_the_mapping_name_earlier_rust_name_servers_wrote() {
+        let body = br#"{"brokerDatas":[],"filterServerTable":{},"queueDatas":[],"topicQueueMappingInfo":{"broker":{"topic":"topic","scope":"scope","totalQueues":1,"bname":"broker","epoch":1,"dirty":false,"currIdMap":{"0":0}}}}"#;
+
+        let decoded = TopicRouteData::decode(body).expect("decode a route from an earlier Rust NameServer");
+
+        assert!(decoded
+            .topic_queue_mapping_by_broker
+            .as_ref()
+            .is_some_and(|items| items.contains_key(&CheetahString::from("broker"))));
+    }
+
+    #[test]
+    fn topic_route_data_changed_ignores_broker_and_queue_order() {
+        let queue = |name: &str, count| QueueData::new(name.into(), count, count, 6, 0);
+        let broker = |name: &str| BrokerData::new("cluster".into(), name.into(), HashMap::new(), None);
+        let route_data = TopicRouteData {
+            queue_datas: vec![queue("broker-b", 8), queue("broker-a", 4)],
+            broker_datas: vec![broker("broker-b"), broker("broker-a")],
+            ..Default::default()
+        };
+
+        assert!(route_data.topic_route_data_changed(None));
+        assert!(!route_data.topic_route_data_changed(Some(&route_data)));
+
+        let mut reordered = TopicRouteData::from_existing(&route_data);
+        reordered.queue_datas.reverse();
+        reordered.broker_datas.reverse();
+        assert!(!route_data.topic_route_data_changed(Some(&reordered)));
+
+        let mut changed = TopicRouteData::from_existing(&route_data);
+        changed.order_topic_conf = Some(CheetahString::from("changed"));
+        assert!(route_data.topic_route_data_changed(Some(&changed)));
+    }
+
+    #[test]
+    fn numeric_key_normalization_handles_signed_nested_keys_and_whitespace() {
+        let input = r#"{ 12 : { -3 : "value", 4: [1,-2,3] }, -5 : 6 }"#;
+        let normalized = quote_unquoted_numeric_object_keys(input).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&normalized).unwrap(),
+            serde_json::json!({
+                "12": {"-3": "value", "4": [1,-2,3]}, "-5": 6
+            })
+        );
+    }
+
+    #[test]
+    fn numeric_key_normalization_leaves_strings_and_numeric_values_unchanged() {
+        for input in [
+            r#"{"12": 3, "-4": [5,-6]}"#,
+            r#"{"text":"12: and \"-3:\" and \\4:","value":17}"#,
+        ] {
+            assert_eq!(quote_unquoted_numeric_object_keys(input), None);
+        }
+        let input = r#"{12:"-3: and \"4:\" and \\5:", "values":[6,-7]}"#;
+        let normalized = quote_unquoted_numeric_object_keys(input).unwrap();
+        let expected = r#"{"12":"-3: and \"4:\" and \\5:", "values":[6,-7]}"#;
+        assert_eq!(normalized, expected);
+    }
+
+    #[test]
+    fn decode_java_fastjson_accepts_negative_mapping_queue_ids() {
+        let body = br#"{"brokerDatas":[],"filterServerTable":{},"queueDatas":[],"topicQueueMappingByBroker":{"broker":{"topic":"topic","scope":"scope","totalQueues":1,"bname":"broker","epoch":1,"dirty":false,"currIdMap":{-1:2}}}}"#;
+        let decoded = TopicRouteData::decode(body).unwrap();
+        let mapping = &decoded.topic_queue_mapping_by_broker.as_ref().unwrap()["broker"];
+        assert_eq!(mapping.curr_id_map, Some(HashMap::from([(-1, 2)])));
+    }
+}

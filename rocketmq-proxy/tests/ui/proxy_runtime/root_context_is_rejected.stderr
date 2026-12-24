@@ -1,0 +1,14 @@
+error[E0308]: mismatched types
+  --> tests/ui/proxy_runtime/root_context_is_rejected.rs:24:9
+   |
+22 |     let _ = ProxyRuntime::builder(
+   |             --------------------- arguments to this function are incorrect
+23 |         ProxyConfig::default(),
+24 |         owner.root_context(),
+   |         ^^^^^^^^^^^^^^^^^^^^ expected `ChildServiceContext`, found `&RootServiceContext`
+   |
+note: associated function defined here
+  --> src/bootstrap.rs
+   |
+   |     pub fn builder(
+   |            ^^^^^^^

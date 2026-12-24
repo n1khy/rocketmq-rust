@@ -1,0 +1,315 @@
+// Copyright 2023 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Authorization Evaluator - Facade for authorization decision making
+//!
+//! This module provides the `AuthorizationEvaluator` struct, which serves as the main
+//! entry point for authorization evaluation in RocketMQ. It coordinates with
+//! `AuthorizationStrategy` to make authorization decisions based on request context.
+//!
+//! # Architecture
+//!
+//! ```text
+//! AuthorizationEvaluator (Facade/Evaluator Pattern)
+//! └── AuthorizationStrategy (Strategy Pattern)
+//!     └── AuthorizationProvider (Provider Pattern)
+//! ```
+//!
+//! # Design Principles
+//!
+//! - **Facade Pattern**: Simplifies authorization interface for clients
+//! - **Strategy Pattern**: Delegates decision logic to pluggable strategies
+//! - **Stateless**: Evaluator itself holds no mutable state
+//! - **Fail-safe**: Early return on empty input, explicit error handling
+//!
+//! # Example
+//!
+//! ```rust
+//! use rocketmq_auth::{AuthConfig, AuthServiceResult, AuthorizationDecision, AuthorizationEvaluator,
+//!     DefaultAuthorizationContext, StatelessAuthorizationStrategy};
+//!
+//! async fn check(config: AuthConfig, contexts: &[DefaultAuthorizationContext])
+//!     -> AuthServiceResult<AuthorizationDecision>
+//! {
+//!     let strategy = StatelessAuthorizationStrategy::new(config, None)?;
+//!     AuthorizationEvaluator::new(strategy).evaluate(contexts).await
+//! }
+//! ```
+
+use crate::authorization::context::default_authorization_context::DefaultAuthorizationContext;
+use crate::authorization::strategy::abstract_authorization_strategy::AuthorizationStrategy;
+use crate::AuthServiceResult;
+use rocketmq_security_api::AuthorizationDecision;
+
+/// Authorization evaluator - main entry point for authorization decisions
+///
+/// The `AuthorizationEvaluator` acts as a facade that coordinates authorization
+/// evaluation through a configured `AuthorizationStrategy`. It provides a simplified
+/// interface for authorization checks across the RocketMQ system.
+///
+/// # Thread Safety
+///
+/// This struct is `Send + Sync` and can be safely shared across threads using `Arc`.
+/// The underlying strategy is also `Send + Sync`.
+///
+/// # Behavior
+///
+/// - **Empty input**: Returns `Allow` immediately without evaluation
+/// - **Strategy delegation**: Delegates each context to the configured strategy
+/// - **Error propagation**: First authorization failure aborts evaluation
+///
+/// # Examples
+///
+/// ```rust
+/// use rocketmq_auth::{AuthConfig, AuthServiceResult, AuthorizationEvaluator,
+///     StatefulAuthorizationStrategy, StatelessAuthorizationStrategy};
+///
+/// fn examples(config: AuthConfig) -> AuthServiceResult<()> {
+///     let stateless = StatelessAuthorizationStrategy::new(config.clone(), None)?;
+///     let _direct = AuthorizationEvaluator::new(stateless);
+///     let stateful = StatefulAuthorizationStrategy::new(config, None)?;
+///     let _cached = AuthorizationEvaluator::new(stateful);
+///     Ok(())
+/// }
+/// ```
+pub struct AuthorizationEvaluator<S>
+where
+    S: AuthorizationStrategy,
+{
+    /// The authorization strategy used for decision making
+    authorization_strategy: S,
+}
+
+impl<S> AuthorizationEvaluator<S>
+where
+    S: AuthorizationStrategy,
+{
+    /// Create a new authorization evaluator with the given strategy
+    ///
+    /// # Arguments
+    ///
+    /// * `authorization_strategy` - The strategy to use for authorization decisions
+    ///
+    /// # Returns
+    ///
+    /// A new `AuthorizationEvaluator` instance
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use rocketmq_auth::{AuthConfig, AuthServiceResult, AuthorizationEvaluator,
+    ///     StatelessAuthorizationStrategy};
+    ///
+    /// fn build(config: AuthConfig) -> AuthServiceResult<AuthorizationEvaluator<StatelessAuthorizationStrategy>> {
+    ///     let strategy = StatelessAuthorizationStrategy::new(config, None)?;
+    ///     Ok(AuthorizationEvaluator::new(strategy))
+    /// }
+    /// ```
+    pub fn new(authorization_strategy: S) -> Self {
+        Self { authorization_strategy }
+    }
+
+    /// Evaluate a list of authorization contexts
+    ///
+    /// This is the main authorization entry point. It evaluates the contexts in order
+    /// using the configured strategy and returns `Ok(AuthorizationDecision::Allow)`
+    /// for an empty slice or when every context is allowed. The first denial stops
+    /// evaluation and returns `Ok(AuthorizationDecision::Deny(reason))`.
+    ///
+    /// # Arguments
+    ///
+    /// * `contexts` - Slice of authorization contexts to evaluate
+    ///
+    /// # Returns
+    ///
+    /// * `Ok(AuthorizationDecision)` - `Allow`, or the first `Deny(reason)`
+    /// * `Err(AuthServiceError)` - The strategy returned an error
+    ///
+    /// # Behavior
+    ///
+    /// - Empty slice: Returns `Allow` immediately
+    /// - Non-empty: Evaluates each context sequentially
+    /// - Early termination: Evaluation stops at the first denial or strategy error
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// let contexts = vec![
+    ///     DefaultAuthorizationContext::of(subject1, resource1, action1, source_ip1),
+    ///     DefaultAuthorizationContext::of(subject2, resource2, action2, source_ip2),
+    /// ];
+    ///
+    /// // All contexts must produce `AuthorizationDecision::Allow` for aggregate allow.
+    /// match evaluator.evaluate(&contexts).await? {
+    ///     AuthorizationDecision::Allow => proceed(),
+    ///     AuthorizationDecision::Deny(reason) => reject(reason),
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Propagates the first `AuthServiceError` returned by the strategy.
+    pub async fn evaluate(&self, contexts: &[DefaultAuthorizationContext]) -> AuthServiceResult<AuthorizationDecision> {
+        // Early return on empty input
+        if contexts.is_empty() {
+            return Ok(AuthorizationDecision::Allow);
+        }
+
+        // Evaluate each context through the strategy
+        for context in contexts {
+            match self.authorization_strategy.evaluate(context).await? {
+                AuthorizationDecision::Allow => {}
+                decision @ AuthorizationDecision::Deny(_) => return Ok(decision),
+            }
+        }
+
+        Ok(AuthorizationDecision::Allow)
+    }
+
+    /// Get a reference to the underlying authorization strategy
+    ///
+    /// This method allows access to the strategy for advanced use cases such as
+    /// inspection or custom configuration.
+    ///
+    /// # Returns
+    ///
+    /// A reference to the authorization strategy
+    pub fn strategy(&self) -> &S {
+        &self.authorization_strategy
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rocketmq_security_api::AuthorizationDenial;
+
+    use super::*;
+    use crate::authorization::strategy::abstract_authorization_strategy::AuthorizationFuture;
+
+    // Mock strategy for testing
+    struct MockStrategy {
+        should_fail: bool,
+        decision: AuthorizationDecision,
+    }
+
+    impl AuthorizationStrategy for MockStrategy {
+        fn evaluate<'a>(&'a self, _context: &'a DefaultAuthorizationContext) -> AuthorizationFuture<'a> {
+            Box::pin(async move {
+                if self.should_fail {
+                    Err(crate::AuthServiceError::invalid_context("mock failure".to_owned()))
+                } else {
+                    Ok(self.decision)
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_empty_contexts() {
+        let strategy = MockStrategy {
+            should_fail: false,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let result = evaluator.evaluate(&[]).await;
+        assert_eq!(result.unwrap(), AuthorizationDecision::Allow);
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_success() {
+        let strategy = MockStrategy {
+            should_fail: false,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let context = DefaultAuthorizationContext::default();
+        let result = evaluator.evaluate(&[context]).await;
+        assert_eq!(result.unwrap(), AuthorizationDecision::Allow);
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_failure() {
+        let strategy = MockStrategy {
+            should_fail: true,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let context = DefaultAuthorizationContext::default();
+        let result = evaluator.evaluate(&[context]).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_multiple_contexts_success() {
+        let strategy = MockStrategy {
+            should_fail: false,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let contexts = vec![
+            DefaultAuthorizationContext::default(),
+            DefaultAuthorizationContext::default(),
+            DefaultAuthorizationContext::default(),
+        ];
+        let result = evaluator.evaluate(&contexts).await;
+        assert_eq!(result.unwrap(), AuthorizationDecision::Allow);
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_multiple_contexts_one_failure() {
+        let strategy = MockStrategy {
+            should_fail: true,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let contexts = vec![
+            DefaultAuthorizationContext::default(),
+            DefaultAuthorizationContext::default(),
+        ];
+        let result = evaluator.evaluate(&contexts).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_evaluator_stops_at_denial() {
+        let strategy = MockStrategy {
+            should_fail: false,
+            decision: AuthorizationDecision::Deny(AuthorizationDenial::PolicyNotApplicable),
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let result = evaluator.evaluate(&[DefaultAuthorizationContext::default()]).await;
+        assert_eq!(
+            result.unwrap(),
+            AuthorizationDecision::Deny(AuthorizationDenial::PolicyNotApplicable)
+        );
+    }
+
+    #[test]
+    fn test_evaluator_get_strategy() {
+        let strategy = MockStrategy {
+            should_fail: false,
+            decision: AuthorizationDecision::Allow,
+        };
+        let evaluator = AuthorizationEvaluator::new(strategy);
+
+        let _strategy_ref = evaluator.strategy();
+        // Just verify we can access the strategy
+    }
+}

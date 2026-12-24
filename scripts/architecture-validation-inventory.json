@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "toolchains": {
+    "formal": "1.95.0",
+    "fuzz_miri": "nightly-2026-07-05"
+  },
+  "candidate_record": {
+    "commit": "d88a973131ce4f57d01a65def8ecb7944a45ba21",
+    "markdown": "rocketmq-doc/en/architecture-candidates/2026-08-01-d88a97313.md",
+    "json": "rocketmq-doc/en/architecture-candidates/2026-08-01-d88a97313.json",
+    "code_system_score": "93.5 / 100",
+    "production_certified": false
+  },
+  "root": {
+    "owner": "RocketMQ Rust maintainers",
+    "manifest": "Cargo.toml",
+    "workflow": ".github/workflows/rocketmq-rust-ci.yaml",
+    "commands": [
+      "cargo fmt --all -- --check",
+      "cargo clippy --workspace --no-deps --all-targets --all-features -- -D warnings",
+      "cargo test --workspace --all-features",
+      "cargo doc --workspace --no-deps --all-features"
+    ]
+  },
+  "standalone": [
+    {
+      "id": "fuzz",
+      "owner": "Fuzz and production input maintainers",
+      "manifest": "fuzz/Cargo.toml",
+      "instructions": "fuzz/AGENTS.md",
+      "workflow": ".github/workflows/fuzz-ci.yml",
+      "toolchain": "nightly-2026-07-05",
+      "commands": [
+        "cargo +nightly-2026-07-05 check --locked --manifest-path fuzz/Cargo.toml --all-targets --all-features"
+      ]
+    },
+    {
+      "id": "example",
+      "owner": "Examples maintainers",
+      "manifest": "rocketmq-example/Cargo.toml",
+      "instructions": "rocketmq-example/AGENTS.md",
+      "workflow": ".github/workflows/rocketmq-example-ci.yaml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo test",
+        "cargo build --examples"
+      ]
+    },
+    {
+      "id": "rocketmq-mcp",
+      "owner": "RocketMQ MCP maintainers",
+      "manifest": "rocketmq-ai/rocketmq-mcp/Cargo.toml",
+      "instructions": "rocketmq-ai/rocketmq-mcp/AGENTS.md",
+      "workflow": ".github/workflows/rocketmq-mcp-ci.yaml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "cargo test --locked",
+        "cargo test --locked --no-default-features",
+        "cargo test --locked --no-default-features --features streamable-http",
+        "cargo test --locked --no-default-features --features control",
+        "cargo test --locked --no-default-features --features write-tools,otlp",
+        "cargo test --locked --all-features",
+        "cargo clippy --locked --all-targets --all-features -- -D warnings",
+        "cargo doc --locked --no-deps"
+      ]
+    },
+    {
+      "id": "rocketmq-mcp-query",
+      "owner": "RocketMQ MCP maintainers",
+      "manifest": "rocketmq-ai/rocketmq-mcp-query/Cargo.toml",
+      "instructions": "rocketmq-ai/rocketmq-mcp-query/AGENTS.md",
+      "workflow": ".github/workflows/rocketmq-mcp-ci.yaml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "python scripts/check_read_only_boundary.py",
+        "cargo test --locked",
+        "cargo test --locked --all-features",
+        "cargo clippy --locked --all-targets --features streamable-http -- -D warnings",
+        "cargo doc --locked --no-deps"
+      ]
+    },
+    {
+      "id": "rocketmq-sre",
+      "owner": "RocketMQ AI SRE maintainers",
+      "manifest": "rocketmq-ai/rocketmq-sre/Cargo.toml",
+      "instructions": "rocketmq-ai/rocketmq-sre/AGENTS.md",
+      "workflow": ".github/workflows/rocketmq-sre-ci.yml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt -p rocketmq-sre-contracts -p rocketmq-sre-core -p rocketmq-sre-model-gateway -p rocketmq-sre-control-plane -p rocketmq-sre-connector -p rocketmq-sre-executor -p rocketmq-sre-execution-agent -p rocketmq-sre-probe -p rocketmq-sre-eval -p rocketmq-sre-client -p rocketmq-sre-cli -- --check",
+        "cargo test --locked --workspace --all-features",
+        "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+        "cargo doc --locked --workspace --no-deps",
+        "python scripts/check_source_layout.py",
+        "python scripts/check_execution_dependency_boundary.py"
+      ]
+    },
+    {
+      "id": "dashboard-gpui",
+      "owner": "Dashboard GPUI maintainers",
+      "manifest": "rocketmq-dashboard/rocketmq-dashboard-gpui/Cargo.toml",
+      "instructions": "rocketmq-dashboard/rocketmq-dashboard-gpui/AGENTS.md",
+      "workflow": ".github/workflows/dashboard-gpui-ci.yml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "cargo clippy --all-targets --all-features -- -D warnings",
+        "cargo test"
+      ]
+    },
+    {
+      "id": "dashboard-tauri-backend",
+      "owner": "Dashboard Tauri maintainers",
+      "manifest": "rocketmq-dashboard/rocketmq-dashboard-tauri/src-tauri/Cargo.toml",
+      "instructions": "rocketmq-dashboard/rocketmq-dashboard-tauri/src-tauri/AGENTS.md",
+      "workflow": ".github/workflows/dashboard-tauri-ci.yml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "cargo clippy --all-targets --all-features -- -D warnings",
+        "cargo test --all-features"
+      ]
+    },
+    {
+      "id": "dashboard-web-backend",
+      "owner": "Dashboard Web backend maintainers",
+      "manifest": "rocketmq-dashboard/rocketmq-dashboard-web/backend/Cargo.toml",
+      "instructions": "rocketmq-dashboard/rocketmq-dashboard-web/backend/AGENTS.md",
+      "workflow": ".github/workflows/dashboard-web-ci.yml",
+      "toolchain": "1.95.0",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "cargo clippy --all-targets --all-features -- -D warnings",
+        "cargo test"
+      ]
+    }
+  ],
+  "node_projects": [
+    {
+      "id": "dashboard-tauri",
+      "path": "rocketmq-dashboard/rocketmq-dashboard-tauri",
+      "workflow": ".github/workflows/dashboard-tauri-ci.yml",
+      "commands": ["npm ci", "npm run build"]
+    },
+    {
+      "id": "dashboard-web-frontend",
+      "path": "rocketmq-dashboard/rocketmq-dashboard-web/frontend",
+      "workflow": ".github/workflows/dashboard-web-ci.yml",
+      "commands": ["npm ci", "npm run build"]
+    },
+    {
+      "id": "website",
+      "path": "rocketmq-website",
+      "workflow": ".github/workflows/website-check.yml",
+      "commands": ["npm ci", "npm run build"]
+    }
+  ],
+  "tokio_full_allowed": [
+    "rocketmq-example/Cargo.toml",
+    "rocketmq-ai/rocketmq-mcp/Cargo.toml",
+    "rocketmq-ai/rocketmq-mcp-query/Cargo.toml",
+    "rocketmq-dashboard/rocketmq-dashboard-gpui/Cargo.toml",
+    "rocketmq-dashboard/rocketmq-dashboard-web/backend/Cargo.toml"
+  ],
+  "coverage": {
+    "config": "codecov.yml",
+    "root_target": "auto",
+    "allowed_regression": "1%",
+    "patch_target": "70%",
+    "standalone_workflow": ".github/workflows/architecture-nightly-evidence.yml",
+    "fuzz_workflow": ".github/workflows/fuzz-ci.yml"
+  },
+  "critical_action_pins": {
+    "checkout": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "upload_artifact": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+  },
+  "critical_workflows": [
+    ".github/workflows/fuzz-ci.yml",
+    ".github/workflows/architecture-nightly-evidence.yml"
+  ],
+  "evidence_artifacts": [
+    {
+      "kind": "fuzz",
+      "workflow": ".github/workflows/fuzz-ci.yml",
+      "artifact": "architecture-fuzz-<target>-<commit>"
+    },
+    {
+      "kind": "miri-loom-coverage",
+      "workflow": ".github/workflows/architecture-nightly-evidence.yml",
+      "artifact": "architecture-nightly-<kind>-<commit>"
+    }
+  ],
+  "evidence_governance": {
+    "risk_matrix": "scripts/architecture-risk-test-matrix.json",
+    "property_registry": "scripts/property-state-suite-registry.json",
+    "fuzz_registry": "fuzz/corpus-registry.json"
+  },
+  "documentation_contracts": {
+    "core_capabilities": "rocketmq-doc/en/core-capability-contracts.md",
+    "acknowledgement_adr": "rocketmq-doc/en/acknowledgement-failover-contract-adr.md",
+    "regional_dr_adr": "rocketmq-doc/en/regional-disaster-recovery-adr.md",
+    "acknowledgement_evidence_schema": "distribution/config/ack-failover-evidence-schema.json",
+    "missing_docs_crates": [
+      "rocketmq-store-api",
+      "rocketmq-runtime",
+      "rocketmq-error",
+      "rocketmq-security-api"
+    ]
+  },
+  "python_tests": {
+    "expected_count": 47,
+    "ci": {
+      "guards": "python scripts/run_architecture_tests.py --tier pr_static",
+      "contracts": "python scripts/run_architecture_tests.py --tier phase_contract --tier dynamic_fixture"
+    },
+    "entries": [
+      {"path": "scripts/tests/test_agents_routing.py", "owner": "ci", "tier": "pr_static", "trigger_paths": ["**/AGENTS.md", "scripts/check-agents-routing.*", "scripts/tests/test_agents_routing.py"], "command": "python -m unittest scripts.tests.test_agents_routing -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_architecture_dependency_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "**/Cargo.toml"], "command": "python -m unittest scripts.tests.test_architecture_dependency_guard -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_architecture_documentation_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-doc/**", ".github/workflows/**"], "command": "python -m unittest scripts.tests.test_architecture_documentation_guard -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_architecture_evidence_bundle.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-doc/en/architecture-release-evidence-index.md"], "command": "python -m unittest scripts.tests.test_architecture_evidence_bundle -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_architecture_slo_guard.py", "owner": "sre", "tier": "deferred_validation", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_architecture_slo_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_ci_scope.py", "owner": "ci", "tier": "pr_static", "trigger_paths": ["scripts/ci_scope.py", "scripts/tests/test_ci_scope.py", ".github/workflows/**"], "command": "python -m unittest scripts.tests.test_ci_scope -v", "estimated_seconds": 5, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_dependency_update_issues.py", "owner": "ci", "tier": "phase_contract", "trigger_paths": [".github/dependabot.yml", ".github/workflows/dependency-update-issues.yml", "scripts/dependency_update_issues.py", "scripts/tests/test_dependency_update_issues.py"], "command": "python -m unittest scripts.tests.test_dependency_update_issues -v", "estimated_seconds": 5, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_environment_write_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "**/*.rs"], "command": "python -m unittest scripts.tests.test_environment_write_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_generate_metric_catalog.py", "owner": "observability", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-observability/**"], "command": "python -m unittest scripts.tests.test_generate_metric_catalog -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_generate_sre_capability_catalog.py", "owner": "sre", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-ai/rocketmq-sre/**", "rocketmq-tools/rocketmq-admin/**"], "command": "python -m unittest scripts.tests.test_generate_sre_capability_catalog -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_m11_container_foundation.py", "owner": "release-engineering", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_m11_container_foundation -v", "estimated_seconds": 120, "platform": "powershell", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_m11_dynamic_evidence.py", "owner": "sre", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_m11_dynamic_evidence -v", "estimated_seconds": 120, "platform": "powershell", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_m11_fault_matrix.py", "owner": "sre", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_m11_fault_matrix -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_m11_kubernetes_assets.py", "owner": "sre", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_m11_kubernetes_assets -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_m11_service_lifecycle.py", "owner": "runtime", "tier": "phase_contract", "trigger_paths": ["scripts/**", "distribution/**", "**/*.rs"], "command": "python -m unittest scripts.tests.test_m11_service_lifecycle -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "none"},
+      {"path": "scripts/tests/test_publish_admin_cli.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-tools/rocketmq-admin/rocketmq-admin-cli/src/bin/rocketmq_rs.rs", "rocketmq-lab/Cargo.toml", ".github/workflows/release.yml", ".github/workflows/release-check.yml"], "command": "python -m unittest scripts.tests.test_publish_admin_cli -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_publish_core_crates.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "**/Cargo.toml", ".github/workflows/release.yml"], "command": "python -m unittest scripts.tests.test_publish_core_crates -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_publish_crate_retries.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", ".github/workflows/release.yml"], "command": "python -m unittest scripts.tests.test_publish_crate_retries -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "none"},
+      {"path": "scripts/tests/test_publish_dockerhub_images.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "docker/**", ".github/workflows/release.yml"], "command": "python -m unittest scripts.tests.test_publish_dockerhub_images -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_publish_dockerhub_tags.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/dockerhub_tags.py", "scripts/tests/test_publish_dockerhub_tags.py"], "command": "python -m unittest scripts.tests.test_publish_dockerhub_tags -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "none"},
+      {"path": "scripts/tests/test_publish_ghcr_images.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "docker/**", ".github/workflows/release.yml"], "command": "python -m unittest scripts.tests.test_publish_ghcr_images -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_public_api_intent_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-client/**", "rocketmq-runtime/**", "rocketmq-transport/**"], "command": "python -m unittest scripts.tests.test_public_api_intent_guard -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_p3_production_release_state.py", "owner": "release-engineering", "tier": "phase_contract", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_p3_production_release_state -v", "estimated_seconds": 60, "platform": "powershell", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_p3_release_rollback.py", "owner": "release-engineering", "tier": "phase_contract", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_p3_release_rollback -v", "estimated_seconds": 60, "platform": "powershell", "fixture_policy": "temporary-only"},
+      {"path":"scripts/tests/test_runtime_audit.py","owner":"runtime","tier":"pr_static","trigger_paths":["scripts/runtime_audit.py","scripts/runtime-audit.ps1","scripts/runtime-audit.sh"],"command":"python -m unittest scripts.tests.test_runtime_audit -v","estimated_seconds":10,"platform":"any","fixture_policy":"temporary-only"},
+      {"path":"scripts/tests/test_run_property_state_suites.py","owner":"architecture","tier":"pr_static","trigger_paths":["scripts/run_property_state_suites.py","scripts/property-state-suite-registry.json"],"command":"python -m unittest scripts.tests.test_run_property_state_suites -v","estimated_seconds":10,"platform":"any","fixture_policy":"temporary-only"},
+      {"path": "scripts/tests/test_rust_hygiene_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "**/*.rs"], "command": "python -m unittest scripts.tests.test_rust_hygiene_guard -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_service_image_publication_verifier.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/verify_service_image_publication.py", ".github/workflows/service-image-publish.yml"], "command": "python -m unittest scripts.tests.test_service_image_publication_verifier -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_standalone_workspace_trigger_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "**/Cargo.toml", ".github/workflows/**"], "command": "python -m unittest scripts.tests.test_standalone_workspace_trigger_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_telemetry_semantic_guard.py", "owner": "observability", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-observability/**"], "command": "python -m unittest scripts.tests.test_telemetry_semantic_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_admin_operation_guard.py", "owner": "admin", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-tools/rocketmq-admin/**"], "command": "python -m unittest scripts.tests.test_admin_operation_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_core_container_image_guard.py", "owner": "release-engineering", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**", ".github/workflows/kubernetes-assets-ci.yml"], "command": "python -m unittest scripts.tests.test_core_container_image_guard -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_core_helm_rollout.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "distribution/helm/rocketmq-rust-core/**"], "command": "python -m unittest scripts.tests.test_core_helm_rollout -v", "estimated_seconds": 10, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_core_helm_runtime.py", "owner": "release-engineering", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/helm/rocketmq-rust-core/**"], "command": "python -m unittest scripts.tests.test_core_helm_runtime -v", "estimated_seconds": 60, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_core_release_scope.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["scripts/**", "Cargo.toml", "**/Cargo.toml"], "command": "python -m unittest scripts.tests.test_core_release_scope -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_crate_legal_files.py", "owner": "release-engineering", "tier": "pr_static", "trigger_paths": ["Cargo.toml", "LICENSE-APACHE", "NOTICE", "**/LICENSE-APACHE", "**/NOTICE", "scripts/tests/test_crate_legal_files.py"], "command": "python -m unittest scripts.tests.test_crate_legal_files -v", "estimated_seconds": 5, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_default_ha_interop.py", "owner": "store", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "rocketmq-store*/**", "rocketmq-broker/**"], "command": "python -m unittest scripts.tests.test_default_ha_interop -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_error_architecture_guard.py", "owner": "architecture", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-error/**", "**/*.rs"], "command": "python -m unittest scripts.tests.test_error_architecture_guard -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_generate_java_55_inventory.py", "owner": "protocol", "tier": "pr_static", "trigger_paths": ["scripts/**", "rocketmq-protocol/**"], "command": "python -m unittest scripts.tests.test_generate_java_55_inventory -v", "estimated_seconds": 30, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_local_evidence_images.py", "owner": "release-engineering", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "distribution/**"], "command": "python -m unittest scripts.tests.test_local_evidence_images -v", "estimated_seconds": 120, "platform": "powershell", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_message_path_ab.py", "owner": "performance", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "rocketmq-broker/**", "rocketmq-client/**"], "command": "python -m unittest scripts.tests.test_message_path_ab -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_message_path_qualification.py", "owner": "performance", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "rocketmq-broker/**", "rocketmq-client/**"], "command": "python -m unittest scripts.tests.test_message_path_qualification -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_message_path_release.py", "owner": "performance", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "rocketmq-broker/**", "rocketmq-client/**"], "command": "python -m unittest scripts.tests.test_message_path_release -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_message_path_soak.py", "owner": "performance", "tier": "deferred_validation", "trigger_paths": ["scripts/**", "rocketmq-broker/**", "rocketmq-client/**"], "command": "python -m unittest scripts.tests.test_message_path_soak -v", "estimated_seconds": 300, "platform": "any", "fixture_policy": "temporary-only"},
+      {"path": "scripts/tests/test_put_ok_rpo_audit.py", "owner": "store", "tier": "dynamic_fixture", "trigger_paths": ["scripts/**", "rocketmq-store*/**", "rocketmq-broker/**"], "command": "python -m unittest scripts.tests.test_put_ok_rpo_audit -v", "estimated_seconds": 120, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_v1_interop_matrix.py", "owner": "protocol", "tier": "deferred_validation", "trigger_paths": ["scripts/**", "distribution/**", "rocketmq-protocol/**"], "command": "python -m unittest scripts.tests.test_v1_interop_matrix -v", "estimated_seconds": 300, "platform": "any", "fixture_policy": "repository-fixtures"},
+      {"path": "scripts/tests/test_v1_storage_fault_matrix.py", "owner": "store", "tier": "deferred_validation", "trigger_paths": ["scripts/**", "distribution/**", "rocketmq-store*/**"], "command": "python -m unittest scripts.tests.test_v1_storage_fault_matrix -v", "estimated_seconds": 300, "platform": "any", "fixture_policy": "repository-fixtures"}
+    ]
+  },
+  "generated_document": "rocketmq-doc/en/architecture-release-evidence-index.md"
+}

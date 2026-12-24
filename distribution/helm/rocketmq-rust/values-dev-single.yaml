@@ -1,0 +1,87 @@
+deploymentProfile: dev-single
+
+maintenance:
+  enabled: false
+  configMapName: rocketmq-maintenance-policy-v1
+  policyKey: maintenance-policy.json
+  mountPath: /etc/rocketmq/auth/maintenance-policy.json
+  version: 1
+  sha256: 951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee
+
+networkPolicy:
+  enabled: false
+
+services:
+  broker:
+    replicas: 1
+    replicaGroupName: rocketmq-dev-broker
+    image:
+      repository: rocketmq-rust/broker
+      tag: local
+      digest: ""
+      pullPolicy: Never
+    persistence:
+      enabled: false
+      storageClassName: ""
+      size: 10Gi
+    pdb:
+      enabled: false
+      minAvailable: 1
+  namesrv:
+    replicas: 1
+    discovery:
+      enabled: false
+      mode: dns
+    image:
+      repository: rocketmq-rust/namesrv
+      tag: local
+      digest: ""
+      pullPolicy: Never
+    persistence:
+      enabled: false
+      storageClassName: ""
+      size: 1Gi
+    pdb:
+      enabled: false
+      minAvailable: 1
+  controller:
+    replicas: 1
+    peerServiceClusterIPs: []
+    autoInitializeCluster: true
+    storageEngineType: Memory
+    image:
+      repository: rocketmq-rust/controller
+      tag: local
+      digest: ""
+      pullPolicy: Never
+    persistence:
+      enabled: false
+      storageClassName: ""
+      size: 1Gi
+    pdb:
+      enabled: false
+      minAvailable: 1
+  proxy:
+    replicas: 1
+    image:
+      repository: rocketmq-rust/proxy
+      tag: local
+      digest: ""
+      pullPolicy: Never
+    pdb:
+      enabled: false
+      minAvailable: 1
+  mcp:
+    replicas: 1
+    image:
+      repository: rocketmq-rust/mcp
+      tag: local
+      digest: ""
+      pullPolicy: Never
+    persistence:
+      enabled: false
+      storageClassName: ""
+      size: 1Gi
+    pdb:
+      enabled: false
+      minAvailable: 1

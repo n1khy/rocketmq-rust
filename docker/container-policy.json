@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "milestone": "M11-10",
+  "foundation_dockerfile": "docker/Dockerfile.base",
+  "service_contract_script": "scripts/service-image-contract.ps1",
+  "smoke_config_directory": "docker/smoke-config",
+  "smoke_network": {
+    "network_prefix": "rocketmq-service-smoke",
+    "namesrv_alias": "rocketmq-namesrv",
+    "broker_alias": "rocketmq-broker",
+    "namesrv_port": 9876,
+    "dependency_chain": ["namesrv", "broker"],
+    "dependent_services": ["proxy", "mcp"]
+  },
+  "base_images": {
+    "builder": {
+      "reference": "docker.io/library/rust:slim-bookworm@sha256:99e09cb2284e2ddbb73a995deee3e91783fd04d177602ccf6eab326d778ee777",
+      "source": "https://hub.docker.com/_/rust"
+    },
+    "runtime": {
+      "reference": "docker.io/library/ubuntu:noble@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90",
+      "source": "https://hub.docker.com/_/ubuntu"
+    }
+  },
+  "build": {
+    "rust_toolchain": "1.95.0",
+    "debian_snapshot": "20260717T000000Z",
+    "snapshot_bootstrap_transport": "http-with-signed-release-then-https",
+    "builder_packages": [
+      "build-essential",
+      "ca-certificates",
+      "clang",
+      "cmake",
+      "git",
+      "libclang-dev",
+      "libprotobuf-dev",
+      "libssl-dev",
+      "llvm",
+      "make",
+      "ninja-build",
+      "pkg-config",
+      "protobuf-compiler"
+    ],
+    "runtime_dependency_source": "pinned-base-image-with-snapshot-ca-bundle",
+    "runtime_base_packages": [
+      "coreutils",
+      "dash",
+      "findutils",
+      "libc6",
+      "libgcc-s1",
+      "libssl3t64",
+      "passwd"
+    ],
+    "builder_target": "builder-base",
+    "runtime_target": "runtime-base",
+    "smoke_target": "runtime-base-smoke",
+    "default_target": "container-contract-default",
+    "service_builder_target": "service-builder",
+    "service_runtime_target": "service-runtime"
+  },
+  "runtime": {
+    "uid": 10001,
+    "gid": 10001,
+    "read_only_rootfs_required": true,
+    "shutdown_timeout_seconds": 45,
+    "stop_grace_period_seconds": 60,
+    "writable_data_path": "/var/lib/rocketmq",
+    "tmpfs_path": "/tmp/rocketmq",
+    "default_command": [
+      "/bin/true"
+    ],
+    "required_labels": {
+      "io.rocketmq.image.role": "runtime-base",
+      "io.rocketmq.runtime.uid": "10001",
+      "io.rocketmq.runtime.gid": "10001",
+      "io.rocketmq.runtime.read-only-rootfs": "required",
+      "io.rocketmq.runtime.data-path": "/var/lib/rocketmq",
+      "io.rocketmq.runtime.tmpfs-path": "/tmp/rocketmq"
+    }
+  },
+  "naming": {
+    "repository_prefix": "ghcr.io/mxsm/rocketmq-rust",
+    "services": [
+      "broker",
+      "namesrv",
+      "controller",
+      "proxy",
+      "mcp"
+    ],
+    "immutable_tag_pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{12}$",
+    "forbidden_tags": [
+      "latest",
+      "main",
+      "master"
+    ]
+  },
+  "services": {
+    "broker": {
+      "target": "broker",
+      "package": "rocketmq-broker",
+      "binary": "rocketmq-broker-rust",
+      "config_path": "/etc/rocketmq/broker.toml",
+      "data_path": "/var/lib/rocketmq/broker",
+      "ports": [8087, 8088, 10911, 10912],
+      "command": ["--configFile", "/etc/rocketmq/broker.toml"]
+    },
+    "namesrv": {
+      "target": "namesrv",
+      "package": "rocketmq-namesrv",
+      "binary": "rocketmq-namesrv-rust",
+      "config_path": "/etc/rocketmq/namesrv.toml",
+      "data_path": "/var/lib/rocketmq/namesrv",
+      "ports": [8087, 8088, 9876],
+      "command": ["--configFile", "/etc/rocketmq/namesrv.toml"]
+    },
+    "controller": {
+      "target": "controller",
+      "package": "rocketmq-controller",
+      "binary": "rocketmq-controller-rust",
+      "config_path": "/etc/rocketmq/controller.toml",
+      "data_path": "/var/lib/rocketmq/controller",
+      "ports": [8087, 8088, 60109, 60110],
+      "command": ["--config-file", "/etc/rocketmq/controller.toml"]
+    },
+    "proxy": {
+      "target": "proxy",
+      "package": "rocketmq-proxy",
+      "binary": "rocketmq-proxy-rust",
+      "config_path": "/etc/rocketmq/proxy.toml",
+      "data_path": "/var/lib/rocketmq/proxy",
+      "ports": [8080, 8081, 8087, 8088],
+      "command": ["--config", "/etc/rocketmq/proxy.toml"]
+    },
+    "mcp": {
+      "target": "mcp",
+      "package": "rocketmq-mcp",
+      "binary": "rocketmq-mcp",
+      "config_path": "/etc/rocketmq/mcp.toml",
+      "data_path": "/var/lib/rocketmq/mcp",
+      "ports": [5557, 8088, 8089],
+      "command": ["--config", "/etc/rocketmq/mcp.toml", "--transport", "stdio"]
+    }
+  },
+  "signal_sources": {
+    "broker": "rocketmq-broker/src/broker_bootstrap.rs",
+    "namesrv": "rocketmq-namesrv/src/bootstrap.rs",
+    "controller": "rocketmq-controller/src/bin/controller_bootstrap.rs",
+    "proxy": "rocketmq-proxy/src/bootstrap.rs",
+    "mcp_stdio": "rocketmq-ai/rocketmq-mcp-query/src/entrypoint.rs",
+    "mcp_http": "rocketmq-ai/rocketmq-mcp-query/src/transport/streamable_http.rs"
+  },
+  "supply_chain": {
+    "syft_version": "v1.48.0",
+    "trivy_version": "v0.72.0",
+    "cosign_version": "v3.1.2",
+    "sbom_format": "cyclonedx-json",
+    "critical_vulnerability_policy": {
+      "severity": "CRITICAL",
+      "maximum_findings": 0,
+      "ignore_unfixed": false
+    },
+    "signature": {
+      "format": "sigstore-bundle",
+      "ephemeral_test_key": true,
+      "private_key_must_be_deleted": true,
+      "published_digest_pattern": "^ghcr\\.io/mxsm/rocketmq-rust/(broker|namesrv|controller|proxy|mcp)@sha256:[0-9a-f]{64}$",
+      "certificate_identity_regexp": "^https://github\\.com/mxsm/rocketmq-rust/\\.github/workflows/[A-Za-z0-9._/-]+@refs/(heads/main|tags/[A-Za-z0-9._-]+)$",
+      "certificate_oidc_issuer": "https://token.actions.githubusercontent.com"
+    }
+  },
+  "workflow": {
+    "path": ".github/workflows/container-foundation-ci.yml",
+    "actions": {
+      "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",
+      "anchore/sbom-action/download-syft": "dfcb83b97731532d72be422cbc51ee64adb6fd56",
+      "aquasecurity/setup-trivy": "81e514348e19b6112ce2a7e3ecbafe19c1e1f567",
+      "sigstore/cosign-installer": "881c63bd87e38389154debd8331404ce7ca8a3ab",
+      "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+    }
+  },
+  "publication": {
+    "workflow": ".github/workflows/service-image-publish.yml",
+    "artifact_prefix": "architecture-service-images",
+    "platform": "linux/amd64",
+    "automatic_release": true
+  },
+  "compatibility_exceptions": []
+}

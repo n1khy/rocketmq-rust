@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "release_boundary": "2.0.0",
+  "entries": [
+    {
+      "id": "ARC-COMP-001",
+      "class": "compatibility",
+      "owner": "broker",
+      "status": "active",
+      "reason": "broker composition still depends on the aggregate store package",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "broker production paths depend only on store capabilities and selected backends",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/architecture_dependency_guard.py",
+        "rocketmq-doc/en/message-store-capability-migration.md",
+        "rocketmq-store/tests/capability_conformance_tests.rs"
+      ]
+    },
+    {
+      "id": "ARC-COMP-002",
+      "class": "compatibility",
+      "owner": "store-tools",
+      "status": "active",
+      "reason": "store inspection composition still depends on the aggregate store package",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "store inspection uses store-api and backend-specific inspection capabilities",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/architecture_dependency_guard.py"
+      ]
+    },
+    {
+      "id": "ARC-PANIC-001",
+      "class": "panic",
+      "owner": "architecture-maintainers",
+      "status": "active",
+      "reason": "production panic observations guide review of recoverable failures",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "recoverable failures return typed errors and remaining panics have documented invariants",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/rust_hygiene_guard.py"
+      ]
+    },
+    {
+      "id": "ARC-UNSAFE-001",
+      "class": "unsafe",
+      "owner": "architecture-maintainers",
+      "status": "active",
+      "reason": "production unsafe regions require explicit invariants and behavior coverage",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "unsafe operations are removed or remain covered by documented invariants and focused tests",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/rust_hygiene_guard.py",
+        "scripts/tests/test_rust_hygiene_guard.py"
+      ]
+    },
+    {
+      "id": "ARC-ALLOW-001",
+      "class": "allow",
+      "owner": "architecture-maintainers",
+      "status": "active",
+      "reason": "typed-error boundary exceptions still require typed variants and source-preserving mappings",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "typed error paths replace the registered error boundary exceptions",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/error_architecture_guard.py",
+        "rocketmq-doc/en/error-hygiene-allowlist.md",
+        "scripts/tests/test_error_architecture_guard.py"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-001",
+      "class": "runtime_adapter",
+      "owner": "runtime-maintainers",
+      "status": "active",
+      "reason": "runtime construction and background work require explicit lifecycle ownership",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "runtime work remains owned, bounded, cancellable, and covered by shutdown tests",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/runtime-audit.ps1",
+        "scripts/rust_hygiene_guard.py",
+        "rocketmq-runtime/tests/task_group_shutdown_loom.rs"
+      ]
+    },
+    {
+      "id": "ARC-FACADE-001",
+      "class": "facade",
+      "owner": "store",
+      "status": "active",
+      "reason": "aggregate store package remains a composition facade while capability migration completes",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "no production consumer requires aggregate MessageStore or store re-exports",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/architecture-dependency-policy.json",
+        "rocketmq-doc/en/message-store-capability-migration-adr.md",
+        "rocketmq-store/tests/capability_conformance_tests.rs"
+      ]
+    },
+    {
+      "id": "ARC-FACADE-002",
+      "class": "facade",
+      "owner": "proxy",
+      "status": "active",
+      "reason": "aggregate proxy package remains a composition root while mode-specific APIs are adopted",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "consumers use proxy-core and mode-specific packages without compatibility re-exports",
+      "target_release": "2.0.0",
+      "evidence": [
+        "scripts/architecture-dependency-policy.json",
+        "rocketmq-proxy/Cargo.toml"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-002",
+      "class": "runtime_adapter",
+      "owner": "runtime-maintainers",
+      "status": "resolved",
+      "reason": "the panicking ClientRuntime constructor was removed after all callers migrated to fallible construction",
+      "adr": "rocketmq-doc/en/architecture-debt-governance-adr.md",
+      "removal_condition": "the ClientRuntime::new API remains absent",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-client/src/runtime.rs"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-003",
+      "class": "runtime_adapter",
+      "owner": "proxy",
+      "status": "resolved",
+      "reason": "fixed hash-sharded Cluster workers were replaced by exact keyed lanes with bounded admission and owned shutdown",
+      "adr": "rocketmq-doc/en/proxy-cluster-keyed-execution-adr.md",
+      "removal_condition": "fixed Cluster lane count and hash-routing helpers remain absent",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-proxy-cluster/src/cluster_admission.rs",
+        "rocketmq-proxy-cluster/src/cluster_behavior_tests.rs"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-004",
+      "class": "runtime_adapter",
+      "owner": "broker",
+      "status": "resolved",
+      "reason": "transaction bridge operations no longer borrow one outer async mutex across topic or store awaits",
+      "adr": "rocketmq-doc/en/single-writer-runtime-ownership-adr.md",
+      "removal_condition": "the transaction service continues to own the bridge directly and keeps coordination locks narrow",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-broker/src/transaction/queue/default_transactional_message_service.rs",
+        "rocketmq-broker/src/transaction/queue/transactional_message_bridge.rs"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-005",
+      "class": "runtime_adapter",
+      "owner": "broker",
+      "status": "resolved",
+      "reason": "Broker wakeup responses now use Transport's canonical per-session writer without a second hash-sharded mutex layer",
+      "adr": "rocketmq-doc/en/single-writer-runtime-ownership-adr.md",
+      "removal_condition": "Broker response paths do not restore process-wide wakeup writer shards",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-broker/src/processor/pull_message_processor.rs",
+        "rocketmq-transport/tests/session_concurrency.rs"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-006",
+      "class": "runtime_adapter",
+      "owner": "dashboard",
+      "status": "resolved",
+      "reason": "Dashboard remote RPCs use concurrent generation leases while the lifecycle slot is limited to handle selection and replacement",
+      "adr": "rocketmq-doc/en/single-writer-runtime-ownership-adr.md",
+      "removal_condition": "the Dashboard lifecycle slot never owns a mutable AdminGuard across remote RPC awaits",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-dashboard/rocketmq-dashboard-web/backend/src/admin/dashboard_admin_client.rs",
+        "rocketmq-tools/rocketmq-admin/rocketmq-admin-core/src/core/dashboard.rs"
+      ]
+    },
+    {
+      "id": "ARC-RUNTIME-007",
+      "class": "runtime_adapter",
+      "owner": "runtime-maintainers",
+      "status": "resolved",
+      "reason": "entrypoints derive one bounded blocking profile and the admin TUI uses a bounded observable action queue",
+      "adr": "rocketmq-doc/en/single-writer-runtime-ownership-adr.md",
+      "removal_condition": "fixed entrypoint blocking constants and the TUI unbounded action channel remain absent",
+      "target_release": "2.0.0",
+      "evidence": [
+        "rocketmq-runtime/src/config.rs",
+        "rocketmq-tools/rocketmq-admin/rocketmq-admin-tui/src/rocketmq_tui_app.rs"
+      ]
+    }
+  ]
+}

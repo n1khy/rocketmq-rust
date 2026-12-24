@@ -1,0 +1,1070 @@
+{
+  "Getting Started": {
+    "message": "快速入门"
+  },
+  "Documentation": {
+    "message": "文档"
+  },
+  "Release Notes": {
+    "message": "发布说明"
+  },
+  "Contribute": {
+    "message": "贡献"
+  },
+  "Author": {
+    "message": "作者"
+  },
+  "GitHub": {
+    "message": "GitHub"
+  },
+  "Rust Language Advantages": {
+    "message": "Rust 语言优势"
+  },
+  "Memory safety, zero-cost abstractions, and high concurrency performance. Leverages Rust's ownership model for enterprise-grade reliability and efficiency.": {
+    "message": "内存安全、零成本抽象和高并发性能。利用 Rust 的所有权模型实现企业级可靠性和效率。"
+  },
+  "Async Non-blocking Design": {
+    "message": "异步非阻塞设计"
+  },
+  "Fully asynchronous architecture using Rust's async capabilities. Non-blocking design supports high-concurrency message processing with optimal resource utilization.": {
+    "message": "使用 Rust 异步能力的完全异步架构。非阻塞设计支持高并发消息处理，实现最佳资源利用率。"
+  },
+  "Cross-platform Support": {
+    "message": "跨平台支持"
+  },
+  "Supports multiple platforms including Linux, Windows, and macOS. Convenient deployment across different environments with consistent performance and behavior.": {
+    "message": "支持包括 Linux、Windows 和 macOS 在内的多种平台。在不同环境中便捷部署，具有一致的性能和行为。"
+  },
+  "homepage.hero.getStarted": {
+    "message": "开始使用"
+  },
+  "homepage.announcement.title": {
+    "message": "RocketMQ-Rust 1.2.0 正在开发中"
+  },
+  "homepage.announcement.link": {
+    "message": "阅读 1.1.0 发布说明 →"
+  },
+  "theme.ErrorPageContent.title": {
+    "message": "页面已崩溃。",
+    "description": "The title of the fallback page when the page crashed"
+  },
+  "theme.BackToTopButton.buttonAriaLabel": {
+    "message": "回到顶部",
+    "description": "The ARIA label for the back to top button"
+  },
+  "theme.blog.paginator.navAriaLabel": {
+    "message": "博文列表分页导航",
+    "description": "The ARIA label for the blog pagination"
+  },
+  "theme.blog.paginator.newerEntries": {
+    "message": "较新的博文",
+    "description": "The label used to navigate to the newer blog posts page (previous page)"
+  },
+  "theme.blog.paginator.olderEntries": {
+    "message": "较旧的博文",
+    "description": "The label used to navigate to the older blog posts page (next page)"
+  },
+  "theme.blog.archive.title": {
+    "message": "历史博文",
+    "description": "The page & hero title of the blog archive page"
+  },
+  "theme.blog.archive.description": {
+    "message": "历史博文",
+    "description": "The page & hero description of the blog archive page"
+  },
+  "theme.blog.post.paginator.navAriaLabel": {
+    "message": "博文分页导航",
+    "description": "The ARIA label for the blog posts pagination"
+  },
+  "theme.blog.post.paginator.newerPost": {
+    "message": "较新一篇",
+    "description": "The blog post button label to navigate to the newer/previous post"
+  },
+  "theme.blog.post.paginator.olderPost": {
+    "message": "较旧一篇",
+    "description": "The blog post button label to navigate to the older/next post"
+  },
+  "theme.tags.tagsPageLink": {
+    "message": "查看所有标签",
+    "description": "The label of the link targeting the tag list page"
+  },
+  "theme.colorToggle.ariaLabel.mode.system": {
+    "message": "system mode",
+    "description": "The name for the system color mode"
+  },
+  "theme.colorToggle.ariaLabel.mode.light": {
+    "message": "浅色模式",
+    "description": "The name for the light color mode"
+  },
+  "theme.colorToggle.ariaLabel.mode.dark": {
+    "message": "暗黑模式",
+    "description": "The name for the dark color mode"
+  },
+  "theme.colorToggle.ariaLabel": {
+    "message": "切换浅色/暗黑模式（当前为{mode}）",
+    "description": "The ARIA label for the color mode toggle"
+  },
+  "theme.docs.breadcrumbs.navAriaLabel": {
+    "message": "页面路径",
+    "description": "The ARIA label for the breadcrumbs"
+  },
+  "theme.docs.DocCard.categoryDescription.plurals": {
+    "message": "{count} 个项目",
+    "description": "The default description for a category card in the generated index about how many items this category includes"
+  },
+  "theme.docs.paginator.navAriaLabel": {
+    "message": "文件选项卡",
+    "description": "The ARIA label for the docs pagination"
+  },
+  "theme.docs.paginator.previous": {
+    "message": "上一页",
+    "description": "The label used to navigate to the previous doc"
+  },
+  "theme.docs.paginator.next": {
+    "message": "下一页",
+    "description": "The label used to navigate to the next doc"
+  },
+  "theme.docs.tagDocListPageTitle.nDocsTagged": {
+    "message": "{count} 篇文档带有标签",
+    "description": "Pluralized label for \"{count} docs tagged\". Use as much plural forms (separated by \"|\") as your language support (see https://www.unicode.org/cldr/cldr-aux/charts/34/supplemental/language_plural_rules.html)"
+  },
+  "theme.docs.tagDocListPageTitle": {
+    "message": "{nDocsTagged}「{tagName}」",
+    "description": "The title of the page for a docs tag"
+  },
+  "theme.docs.versionBadge.label": {
+    "message": "版本：{versionLabel}"
+  },
+  "theme.docs.versions.unreleasedVersionLabel": {
+    "message": "此为 {siteTitle} {versionLabel} 版尚未发行的文档。",
+    "description": "The label used to tell the user that he's browsing an unreleased doc version"
+  },
+  "theme.docs.versions.unmaintainedVersionLabel": {
+    "message": "此为 {siteTitle} {versionLabel} 版的文档，现已不再积极维护。",
+    "description": "The label used to tell the user that he's browsing an unmaintained doc version"
+  },
+  "theme.docs.versions.latestVersionSuggestionLabel": {
+    "message": "最新的文档请参阅 {latestVersionLink} ({versionLabel})。",
+    "description": "The label used to tell the user to check the latest version"
+  },
+  "theme.docs.versions.latestVersionLinkLabel": {
+    "message": "最新版本",
+    "description": "The label used for the latest version suggestion link label"
+  },
+  "theme.common.editThisPage": {
+    "message": "编辑此页",
+    "description": "The link label to edit the current page"
+  },
+  "theme.common.headingLinkTitle": {
+    "message": "{heading}的直接链接",
+    "description": "Title for link to heading"
+  },
+  "theme.lastUpdated.atDate": {
+    "message": "于 {date} ",
+    "description": "The words used to describe on which date a page has been last updated"
+  },
+  "theme.lastUpdated.byUser": {
+    "message": "由 {user} ",
+    "description": "The words used to describe by who the page has been last updated"
+  },
+  "theme.lastUpdated.lastUpdatedAtBy": {
+    "message": "最后{byUser}{atDate}更新",
+    "description": "The sentence used to display when a page has been last updated, and by who"
+  },
+  "theme.navbar.mobileVersionsDropdown.label": {
+    "message": "选择版本",
+    "description": "The label for the navbar versions dropdown on mobile view"
+  },
+  "theme.NotFound.title": {
+    "message": "找不到页面",
+    "description": "The title of the 404 page"
+  },
+  "theme.tags.tagsListLabel": {
+    "message": "标签：",
+    "description": "The label alongside a tag list"
+  },
+  "theme.admonition.caution": {
+    "message": "警告",
+    "description": "The default label used for the Caution admonition (:::caution)"
+  },
+  "theme.admonition.danger": {
+    "message": "危险",
+    "description": "The default label used for the Danger admonition (:::danger)"
+  },
+  "theme.admonition.info": {
+    "message": "信息",
+    "description": "The default label used for the Info admonition (:::info)"
+  },
+  "theme.admonition.note": {
+    "message": "备注",
+    "description": "The default label used for the Note admonition (:::note)"
+  },
+  "theme.admonition.tip": {
+    "message": "提示",
+    "description": "The default label used for the Tip admonition (:::tip)"
+  },
+  "theme.admonition.warning": {
+    "message": "注意",
+    "description": "The default label used for the Warning admonition (:::warning)"
+  },
+  "theme.AnnouncementBar.closeButtonAriaLabel": {
+    "message": "关闭",
+    "description": "The ARIA label for close button of announcement bar"
+  },
+  "theme.blog.sidebar.navAriaLabel": {
+    "message": "最近博文导航",
+    "description": "The ARIA label for recent posts in the blog sidebar"
+  },
+  "theme.DocSidebarItem.expandCategoryAriaLabel": {
+    "message": "展开侧边栏分类 '{label}'",
+    "description": "The ARIA label to expand the sidebar category"
+  },
+  "theme.DocSidebarItem.collapseCategoryAriaLabel": {
+    "message": "折叠侧边栏分类 '{label}'",
+    "description": "The ARIA label to collapse the sidebar category"
+  },
+  "theme.IconExternalLink.ariaLabel": {
+    "message": "(opens in new tab)",
+    "description": "The ARIA label for the external link icon"
+  },
+  "theme.NavBar.navAriaLabel": {
+    "message": "主导航",
+    "description": "The ARIA label for the main navigation"
+  },
+  "theme.navbar.mobileLanguageDropdown.label": {
+    "message": "选择语言",
+    "description": "The label for the mobile language switcher dropdown"
+  },
+  "theme.NotFound.p1": {
+    "message": "我们找不到您要找的页面。",
+    "description": "The first paragraph of the 404 page"
+  },
+  "theme.NotFound.p2": {
+    "message": "请联系原始链接来源网站的所有者，并告知他们链接已损坏。",
+    "description": "The 2nd paragraph of the 404 page"
+  },
+  "theme.TOCCollapsible.toggleButtonLabel": {
+    "message": "本页总览",
+    "description": "The label used by the button on the collapsible TOC component"
+  },
+  "theme.blog.post.readMore": {
+    "message": "阅读更多",
+    "description": "The label used in blog post item excerpts to link to full blog posts"
+  },
+  "theme.blog.post.readMoreLabel": {
+    "message": "阅读 {title} 的全文",
+    "description": "The ARIA label for the link to full blog posts from excerpts"
+  },
+  "theme.blog.post.readingTime.plurals": {
+    "message": "阅读需 {readingTime} 分钟",
+    "description": "Pluralized label for \"{readingTime} min read\". Use as much plural forms (separated by \"|\") as your language support (see https://www.unicode.org/cldr/cldr-aux/charts/34/supplemental/language_plural_rules.html)"
+  },
+  "theme.CodeBlock.copy": {
+    "message": "复制",
+    "description": "The copy button label on code blocks"
+  },
+  "theme.CodeBlock.copied": {
+    "message": "复制成功",
+    "description": "The copied button label on code blocks"
+  },
+  "theme.CodeBlock.copyButtonAriaLabel": {
+    "message": "复制代码到剪贴板",
+    "description": "The ARIA label for copy code blocks button"
+  },
+  "theme.CodeBlock.wordWrapToggle": {
+    "message": "切换自动换行",
+    "description": "The title attribute for toggle word wrapping button of code block lines"
+  },
+  "theme.docs.breadcrumbs.home": {
+    "message": "主页面",
+    "description": "The ARIA label for the home page in the breadcrumbs"
+  },
+  "theme.docs.sidebar.navAriaLabel": {
+    "message": "文档侧边栏",
+    "description": "The ARIA label for the sidebar navigation"
+  },
+  "theme.docs.sidebar.collapseButtonTitle": {
+    "message": "收起侧边栏",
+    "description": "The title attribute for collapse button of doc sidebar"
+  },
+  "theme.docs.sidebar.collapseButtonAriaLabel": {
+    "message": "收起侧边栏",
+    "description": "The title attribute for collapse button of doc sidebar"
+  },
+  "theme.docs.sidebar.closeSidebarButtonAriaLabel": {
+    "message": "关闭导航栏",
+    "description": "The ARIA label for close button of mobile sidebar"
+  },
+  "theme.navbar.mobileSidebarSecondaryMenu.backButtonLabel": {
+    "message": "← 回到主菜单",
+    "description": "The label of the back button to return to main menu, inside the mobile navbar sidebar secondary menu (notably used to display the docs sidebar)"
+  },
+  "theme.docs.sidebar.toggleSidebarButtonAriaLabel": {
+    "message": "切换导航栏",
+    "description": "The ARIA label for hamburger menu button of mobile navigation"
+  },
+  "theme.navbar.mobileDropdown.collapseButton.expandAriaLabel": {
+    "message": "Expand the dropdown",
+    "description": "The ARIA label of the button to expand the mobile dropdown navbar item"
+  },
+  "theme.navbar.mobileDropdown.collapseButton.collapseAriaLabel": {
+    "message": "Collapse the dropdown",
+    "description": "The ARIA label of the button to collapse the mobile dropdown navbar item"
+  },
+  "theme.docs.sidebar.expandButtonTitle": {
+    "message": "展开侧边栏",
+    "description": "The ARIA label and title attribute for expand button of doc sidebar"
+  },
+  "theme.docs.sidebar.expandButtonAriaLabel": {
+    "message": "展开侧边栏",
+    "description": "The ARIA label and title attribute for expand button of doc sidebar"
+  },
+  "theme.SearchBar.seeAll": {
+    "message": "查看全部 {count} 个结果"
+  },
+  "theme.SearchPage.documentsFound.plurals": {
+    "message": "找到 {count} 份文件",
+    "description": "Pluralized label for \"{count} documents found\". Use as much plural forms (separated by \"|\") as your language support (see https://www.unicode.org/cldr/cldr-aux/charts/34/supplemental/language_plural_rules.html)"
+  },
+  "theme.SearchPage.existingResultsTitle": {
+    "message": "「{query}」的搜索结果",
+    "description": "The search page title for non-empty query"
+  },
+  "theme.SearchPage.emptyResultsTitle": {
+    "message": "在文档中搜索",
+    "description": "The search page title for empty query"
+  },
+  "theme.SearchPage.inputPlaceholder": {
+    "message": "在此输入搜索词",
+    "description": "The placeholder for search page input"
+  },
+  "theme.SearchPage.inputLabel": {
+    "message": "搜索",
+    "description": "The ARIA label for search page input"
+  },
+  "theme.SearchPage.algoliaLabel": {
+    "message": "由 Algolia 提供",
+    "description": "The description label for Algolia mention"
+  },
+  "theme.SearchPage.noResultsText": {
+    "message": "未找到结果",
+    "description": "The paragraph for empty search result"
+  },
+  "theme.SearchPage.fetchingNewResults": {
+    "message": "正在获取新的搜索结果...",
+    "description": "The paragraph for fetching new search results"
+  },
+  "theme.SearchBar.label": {
+    "message": "搜索",
+    "description": "The ARIA label and placeholder for search button"
+  },
+  "theme.SearchModal.searchBox.resetButtonTitle": {
+    "message": "清除查询",
+    "description": "The label and ARIA label for search box reset button"
+  },
+  "theme.SearchModal.searchBox.cancelButtonText": {
+    "message": "取消",
+    "description": "The label and ARIA label for search box cancel button"
+  },
+  "theme.SearchModal.searchBox.placeholderText": {
+    "message": "Search docs",
+    "description": "The placeholder text for the main search input field"
+  },
+  "theme.SearchModal.searchBox.placeholderTextAskAi": {
+    "message": "Ask another question...",
+    "description": "The placeholder text when in AI question mode"
+  },
+  "theme.SearchModal.searchBox.placeholderTextAskAiStreaming": {
+    "message": "Answering...",
+    "description": "The placeholder text for search box when AI is streaming an answer"
+  },
+  "theme.SearchModal.searchBox.enterKeyHint": {
+    "message": "search",
+    "description": "The hint for the search box enter key text"
+  },
+  "theme.SearchModal.searchBox.enterKeyHintAskAi": {
+    "message": "enter",
+    "description": "The hint for the Ask AI search box enter key text"
+  },
+  "theme.SearchModal.searchBox.searchInputLabel": {
+    "message": "Search",
+    "description": "The ARIA label for search input"
+  },
+  "theme.SearchModal.searchBox.backToKeywordSearchButtonText": {
+    "message": "Back to keyword search",
+    "description": "The text for back to keyword search button"
+  },
+  "theme.SearchModal.searchBox.backToKeywordSearchButtonAriaLabel": {
+    "message": "Back to keyword search",
+    "description": "The ARIA label for back to keyword search button"
+  },
+  "theme.SearchModal.startScreen.recentSearchesTitle": {
+    "message": "最近搜索",
+    "description": "The title for recent searches"
+  },
+  "theme.SearchModal.startScreen.noRecentSearchesText": {
+    "message": "没有最近搜索",
+    "description": "The text when there are no recent searches"
+  },
+  "theme.SearchModal.startScreen.saveRecentSearchButtonTitle": {
+    "message": "保存这个搜索",
+    "description": "The title for save recent search button"
+  },
+  "theme.SearchModal.startScreen.removeRecentSearchButtonTitle": {
+    "message": "从历史记录中删除这个搜索",
+    "description": "The title for remove recent search button"
+  },
+  "theme.SearchModal.startScreen.favoriteSearchesTitle": {
+    "message": "收藏",
+    "description": "The title for favorite searches"
+  },
+  "theme.SearchModal.startScreen.removeFavoriteSearchButtonTitle": {
+    "message": "从收藏列表中删除这个搜索",
+    "description": "The title for remove favorite search button"
+  },
+  "theme.SearchModal.startScreen.recentConversationsTitle": {
+    "message": "Recent conversations",
+    "description": "The title for recent conversations"
+  },
+  "theme.SearchModal.startScreen.removeRecentConversationButtonTitle": {
+    "message": "Remove this conversation from history",
+    "description": "The title for remove recent conversation button"
+  },
+  "theme.SearchModal.errorScreen.titleText": {
+    "message": "无法获取结果",
+    "description": "The title for error screen"
+  },
+  "theme.SearchModal.errorScreen.helpText": {
+    "message": "你可能需要检查网络连接。",
+    "description": "The help text for error screen"
+  },
+  "theme.SearchModal.resultsScreen.askAiPlaceholder": {
+    "message": "Ask AI: ",
+    "description": "The placeholder text for Ask AI input"
+  },
+  "theme.SearchModal.askAiScreen.disclaimerText": {
+    "message": "Answers are generated with AI which can make mistakes. Verify responses.",
+    "description": "The disclaimer text for AI answers"
+  },
+  "theme.SearchModal.askAiScreen.relatedSourcesText": {
+    "message": "Related sources",
+    "description": "The text for related sources"
+  },
+  "theme.SearchModal.askAiScreen.thinkingText": {
+    "message": "Thinking...",
+    "description": "The text when AI is thinking"
+  },
+  "theme.SearchModal.askAiScreen.copyButtonText": {
+    "message": "Copy",
+    "description": "The text for copy button"
+  },
+  "theme.SearchModal.askAiScreen.copyButtonCopiedText": {
+    "message": "Copied!",
+    "description": "The text for copy button when copied"
+  },
+  "theme.SearchModal.askAiScreen.copyButtonTitle": {
+    "message": "Copy",
+    "description": "The title for copy button"
+  },
+  "theme.SearchModal.askAiScreen.likeButtonTitle": {
+    "message": "Like",
+    "description": "The title for like button"
+  },
+  "theme.SearchModal.askAiScreen.dislikeButtonTitle": {
+    "message": "Dislike",
+    "description": "The title for dislike button"
+  },
+  "theme.SearchModal.askAiScreen.thanksForFeedbackText": {
+    "message": "Thanks for your feedback!",
+    "description": "The text for thanks for feedback"
+  },
+  "theme.SearchModal.askAiScreen.preToolCallText": {
+    "message": "Searching...",
+    "description": "The text before tool call"
+  },
+  "theme.SearchModal.askAiScreen.duringToolCallText": {
+    "message": "Searching for ",
+    "description": "The text during tool call"
+  },
+  "theme.SearchModal.askAiScreen.afterToolCallText": {
+    "message": "Searched for",
+    "description": "The text after tool call"
+  },
+  "theme.SearchModal.footer.selectText": {
+    "message": "选中",
+    "description": "The select text for footer"
+  },
+  "theme.SearchModal.footer.submitQuestionText": {
+    "message": "Submit question",
+    "description": "The submit question text for footer"
+  },
+  "theme.SearchModal.footer.selectKeyAriaLabel": {
+    "message": "Enter 键",
+    "description": "The ARIA label for select key in footer"
+  },
+  "theme.SearchModal.footer.navigateText": {
+    "message": "导航",
+    "description": "The navigate text for footer"
+  },
+  "theme.SearchModal.footer.navigateUpKeyAriaLabel": {
+    "message": "向上键",
+    "description": "The ARIA label for navigate up key in footer"
+  },
+  "theme.SearchModal.footer.navigateDownKeyAriaLabel": {
+    "message": "向下键",
+    "description": "The ARIA label for navigate down key in footer"
+  },
+  "theme.SearchModal.footer.closeText": {
+    "message": "关闭",
+    "description": "The close text for footer"
+  },
+  "theme.SearchModal.footer.closeKeyAriaLabel": {
+    "message": "Esc 键",
+    "description": "The ARIA label for close key in footer"
+  },
+  "theme.SearchModal.footer.searchByText": {
+    "message": "搜索提供",
+    "description": "The 'Powered by' text for footer"
+  },
+  "theme.SearchModal.footer.backToSearchText": {
+    "message": "Back to search",
+    "description": "The back to search text for footer"
+  },
+  "theme.SearchModal.noResultsScreen.noResultsText": {
+    "message": "没有结果：",
+    "description": "The text when there are no results"
+  },
+  "theme.SearchModal.noResultsScreen.suggestedQueryText": {
+    "message": "试试搜索",
+    "description": "The text for suggested query"
+  },
+  "theme.SearchModal.noResultsScreen.reportMissingResultsText": {
+    "message": "认为这个查询应该有结果？",
+    "description": "The text for reporting missing results"
+  },
+  "theme.SearchModal.noResultsScreen.reportMissingResultsLinkText": {
+    "message": "请告知我们。",
+    "description": "The link text for reporting missing results"
+  },
+  "theme.SearchModal.placeholder": {
+    "message": "搜索文档",
+    "description": "The placeholder of the input of the DocSearch pop-up modal"
+  },
+  "theme.blog.post.plurals": {
+    "message": "{count} 篇博文",
+    "description": "Pluralized label for \"{count} posts\". Use as much plural forms (separated by \"|\") as your language support (see https://www.unicode.org/cldr/cldr-aux/charts/34/supplemental/language_plural_rules.html)"
+  },
+  "theme.blog.tagTitle": {
+    "message": "{nPosts} 含有标签「{tagName}」",
+    "description": "The title of the page for a blog tag"
+  },
+  "theme.blog.author.pageTitle": {
+    "message": "{authorName} - {nPosts}",
+    "description": "The title of the page for a blog author"
+  },
+  "theme.blog.authorsList.pageTitle": {
+    "message": "作者",
+    "description": "The title of the authors page"
+  },
+  "theme.blog.authorsList.viewAll": {
+    "message": "查看所有作者",
+    "description": "The label of the link targeting the blog authors page"
+  },
+  "theme.blog.author.noPosts": {
+    "message": "该作者尚未撰写任何文章。",
+    "description": "The text for authors with 0 blog post"
+  },
+  "theme.contentVisibility.unlistedBanner.title": {
+    "message": "未列出页",
+    "description": "The unlisted content banner title"
+  },
+  "theme.contentVisibility.unlistedBanner.message": {
+    "message": "此页面未列出。搜索引擎不会对其索引，只有拥有直接链接的用户才能访问。",
+    "description": "The unlisted content banner message"
+  },
+  "theme.contentVisibility.draftBanner.title": {
+    "message": "草稿页",
+    "description": "The draft content banner title"
+  },
+  "theme.contentVisibility.draftBanner.message": {
+    "message": "此页面是草稿，仅在开发环境中可见，不会包含在正式版本中。",
+    "description": "The draft content banner message"
+  },
+  "theme.ErrorPageContent.tryAgain": {
+    "message": "重试",
+    "description": "The label of the button to try again rendering when the React error boundary captures an error"
+  },
+  "theme.common.skipToMainContent": {
+    "message": "跳到主要内容",
+    "description": "The skip to content label used for accessibility, allowing to rapidly navigate to main content with keyboard tab/enter navigation"
+  },
+  "theme.tags.tagsPageTitle": {
+    "message": "标签",
+    "description": "The title of the tag list page"
+  },
+  "docs.development.notice": {
+    "message": "本文档面向 RocketMQ-Rust 1.2.0 开发版。搭建时请使用与源码或实际产物匹配的说明。"
+  },
+  "docs.development.badge": {
+    "message": "1.2.0 开发版"
+  },
+  "docs.development.dismiss": {
+    "message": "关闭开发文档提示"
+  },
+  "homepage.meta.description": {
+    "message": "RocketMQ-Rust 是由社区构建的 Apache RocketMQ Rust 实现：提供 NameServer、Broker、Proxy、Controller 与异步客户端，兼具内存安全与非阻塞 I/O。"
+  },
+  "homepage.hero.release.label": {
+    "message": "v{version} 已发布至 crates.io"
+  },
+  "homepage.hero.release.action": {
+    "message": "发布说明"
+  },
+  "homepage.hero.title.lead": {
+    "message": "分布式消息，"
+  },
+  "homepage.hero.title.accent": {
+    "message": "以 Rust 重铸。"
+  },
+  "homepage.hero.lead": {
+    "message": "RocketMQ-Rust 是由社区构建的 Apache RocketMQ Rust 实现：NameServer、Broker、Proxy、Controller 与异步客户端一应俱全，内存安全、全程非阻塞，并支持 RocketMQ Remoting 与 gRPC 协议。"
+  },
+  "homepage.hero.rotator.prefix": {
+    "message": "原生支持"
+  },
+  "homepage.hero.star": {
+    "message": "在 GitHub 点亮 Star"
+  },
+  "homepage.hero.scroll": {
+    "message": "向下探索"
+  },
+  "homepage.hero.chip.online": {
+    "message": "在线"
+  },
+  "homepage.hero.chip.waiting": {
+    "message": "等待中"
+  },
+  "homepage.hero.chip.messages": {
+    "message": "已发送消息"
+  },
+  "homepage.hero.terminal.label": {
+    "message": "终端演示：依次启动 NameServer 与 Broker，再使用 Rust 客户端向 TopicTest 发送消息。"
+  },
+  "homepage.pattern.ordered": {
+    "message": "顺序消息"
+  },
+  "homepage.pattern.delayed": {
+    "message": "延迟消息"
+  },
+  "homepage.pattern.transactional": {
+    "message": "事务消息"
+  },
+  "homepage.pattern.batched": {
+    "message": "批量消息"
+  },
+  "homepage.pattern.requestReply": {
+    "message": "请求-应答消息"
+  },
+  "homepage.copy.label": {
+    "message": "复制到剪贴板"
+  },
+  "homepage.copy.done": {
+    "message": "已复制"
+  },
+  "homepage.marquee.label": {
+    "message": "能力与技术栈"
+  },
+  "homepage.marquee.ordered": {
+    "message": "顺序消息"
+  },
+  "homepage.marquee.delayed": {
+    "message": "延迟投递"
+  },
+  "homepage.marquee.transactional": {
+    "message": "事务消息"
+  },
+  "homepage.marquee.batch": {
+    "message": "批量发送"
+  },
+  "homepage.marquee.requestReply": {
+    "message": "请求-应答"
+  },
+  "homepage.marquee.push": {
+    "message": "Push 消费"
+  },
+  "homepage.marquee.litePull": {
+    "message": "LitePull 消费"
+  },
+  "homepage.marquee.pop": {
+    "message": "POP 消费"
+  },
+  "homepage.marquee.filter": {
+    "message": "Tag 与 SQL92 过滤"
+  },
+  "homepage.marquee.acl": {
+    "message": "ACL 授权"
+  },
+  "homepage.marquee.tls": {
+    "message": "TLS 传输"
+  },
+  "homepage.marquee.raft": {
+    "message": "Raft Controller"
+  },
+  "homepage.marquee.grpc": {
+    "message": "gRPC Proxy"
+  },
+  "homepage.marquee.tiered": {
+    "message": "分层存储"
+  },
+  "homepage.stats.label": {
+    "message": "项目概览"
+  },
+  "homepage.stats.release.label": {
+    "message": "稳定版本"
+  },
+  "homepage.stats.release.detail": {
+    "message": "已发布至 crates.io"
+  },
+  "homepage.stats.crates.label": {
+    "message": "工作区 Crate"
+  },
+  "homepage.stats.crates.detail": {
+    "message": "从协议到存储，同一个仓库"
+  },
+  "homepage.stats.gc.label": {
+    "message": "GC 停顿"
+  },
+  "homepage.stats.gc.detail": {
+    "message": "Rust 无需垃圾回收即可释放内存"
+  },
+  "homepage.stats.stars.label": {
+    "message": "GitHub Star"
+  },
+  "homepage.stats.stars.detail": {
+    "message": "欢迎为仓库点亮 Star"
+  },
+  "homepage.arch.eyebrow": {
+    "message": "动态架构"
+  },
+  "homepage.arch.title": {
+    "message": "跟随一条消息，从生产到消费"
+  },
+  "homepage.arch.lead": {
+    "message": "路由发现、发送、持久化、复制与投递：RocketMQ 模型的每一跳，都以异步 Rust 实现。"
+  },
+  "homepage.arch.diagram.label": {
+    "message": "集群示意图：Producer、NameServer、包含主从节点的 Broker 组、Consumer、Controller 与 Proxy。高亮的链路对应当前选中的步骤。"
+  },
+  "homepage.arch.group": {
+    "message": "BROKER 组"
+  },
+  "homepage.arch.node.namesrv": {
+    "message": "路由注册中心 · :9876"
+  },
+  "homepage.arch.node.producer": {
+    "message": "异步 Rust 客户端"
+  },
+  "homepage.arch.node.consumer": {
+    "message": "消费者组"
+  },
+  "homepage.arch.node.controller": {
+    "message": "Raft 仲裁"
+  },
+  "homepage.arch.node.proxy": {
+    "message": "gRPC 接入 · :8081"
+  },
+  "homepage.arch.node.slave": {
+    "message": "HA 副本"
+  },
+  "homepage.arch.badge.master": {
+    "message": "主节点"
+  },
+  "homepage.arch.badge.slave": {
+    "message": "从节点"
+  },
+  "homepage.arch.badge.offline": {
+    "message": "已下线"
+  },
+  "homepage.arch.legend.control": {
+    "message": "控制面"
+  },
+  "homepage.arch.legend.produce": {
+    "message": "生产"
+  },
+  "homepage.arch.legend.store": {
+    "message": "存储与复制"
+  },
+  "homepage.arch.legend.consume": {
+    "message": "消费"
+  },
+  "homepage.arch.pause": {
+    "message": "暂停演示"
+  },
+  "homepage.arch.play": {
+    "message": "播放演示"
+  },
+  "homepage.arch.link": {
+    "message": "架构总览"
+  },
+  "homepage.arch.step.register.title": {
+    "message": "注册"
+  },
+  "homepage.arch.step.register.detail": {
+    "message": "Broker 向 NameServer 注册 Topic，并通过心跳保持路由表最新。"
+  },
+  "homepage.arch.step.discover.title": {
+    "message": "发现"
+  },
+  "homepage.arch.step.discover.detail": {
+    "message": "Producer 与 Consumer 向 NameServer 查询 Topic 路由，随后直连对应的 Broker。"
+  },
+  "homepage.arch.step.send.title": {
+    "message": "发送"
+  },
+  "homepage.arch.step.send.detail": {
+    "message": "Producer 选定队列后异步发送，既可直接使用 Remoting，也可通过 Proxy 走 gRPC。"
+  },
+  "homepage.arch.step.persist.title": {
+    "message": "持久化"
+  },
+  "homepage.arch.step.persist.detail": {
+    "message": "Broker 将消息追加到 CommitLog，构建 ConsumeQueue 与索引，并复制到从节点。"
+  },
+  "homepage.arch.step.consume.title": {
+    "message": "消费"
+  },
+  "homepage.arch.step.consume.detail": {
+    "message": "Consumer 通过 Push、LitePull 或 POP 获取消息，随后提交位点或确认回执。"
+  },
+  "homepage.arch.step.failover.title": {
+    "message": "故障切换"
+  },
+  "homepage.arch.step.failover.detail": {
+    "message": "主节点宕机时，基于 Raft 的 Controller 会从同步副本中选举出新的主节点。"
+  },
+  "homepage.why.eyebrow": {
+    "message": "为什么选择 RocketMQ-Rust"
+  },
+  "homepage.why.title": {
+    "message": "为核心链路精心打造"
+  },
+  "homepage.why.lead": {
+    "message": "你熟悉的 RocketMQ 模型，用一门能把整类运行时故障变成编译错误的语言重新构建。"
+  },
+  "homepage.why.safety.title": {
+    "message": "无需垃圾回收的内存安全"
+  },
+  "homepage.why.safety.text": {
+    "message": "所有权与借用机制在编译期排除数据竞争与释放后使用。没有 GC，消息链路上也就没有 Stop-The-World 停顿。"
+  },
+  "homepage.why.safety.verdict": {
+    "message": "由编译器拦截，而不是在生产环境暴露"
+  },
+  "homepage.why.async.title": {
+    "message": "从 Socket 到磁盘全程异步"
+  },
+  "homepage.why.async.text": {
+    "message": "基于 Tokio 构建。网络、请求处理与后台服务均为非阻塞，运行时归属明确，关闭过程有序。"
+  },
+  "homepage.why.protocol.title": {
+    "message": "原生支持 RocketMQ 协议"
+  },
+  "homepage.why.protocol.text": {
+    "message": "实现了 Remoting 协议与 gRPC 消息 API，Rust 与 Java 的客户端和服务端可在文档明确的边界内互通。"
+  },
+  "homepage.why.storage.title": {
+    "message": "可插拔的存储引擎"
+  },
+  "homepage.why.storage.text": {
+    "message": "追加写入的 CommitLog 搭配 ConsumeQueue 与索引文件，另有 RocksDB 后端，以及突破本地磁盘容量的分层存储。"
+  },
+  "homepage.why.patterns.title": {
+    "message": "覆盖各类消息模式"
+  },
+  "homepage.why.patterns.text": {
+    "message": "支持顺序、延迟、事务、批量与请求-应答消息，可通过 Push、LitePull 或 POP 消费。"
+  },
+  "homepage.why.ha.title": {
+    "message": "基于 Raft 的高可用"
+  },
+  "homepage.why.ha.text": {
+    "message": "基于 Raft 的 Controller 负责协调各 Broker 组的主节点选举与同步副本。"
+  },
+  "homepage.why.security.title": {
+    "message": "内建安全能力"
+  },
+  "homepage.why.security.text": {
+    "message": "认证、ACL 授权与 TLS 共同守护客户端与管理端的访问。"
+  },
+  "homepage.why.observability.title": {
+    "message": "为可观测而设计"
+  },
+  "homepage.why.observability.text": {
+    "message": "提供 Prometheus 指标，以及基于 OTLP 的 OpenTelemetry 链路与日志，通过可选的构建特性按需启用。"
+  },
+  "homepage.code.eyebrow": {
+    "message": "开发体验"
+  },
+  "homepage.code.title": {
+    "message": "地道的 Rust API"
+  },
+  "homepage.code.lead": {
+    "message": "Builder、带类型的返回值与显式的生命周期。没有隐藏线程，也没有意外。"
+  },
+  "homepage.code.tabs.label": {
+    "message": "代码示例"
+  },
+  "homepage.code.producer.builder.title": {
+    "message": "流畅且带类型的 Builder"
+  },
+  "homepage.code.producer.builder.text": {
+    "message": "生产者组、NameServer 地址与超时时间都通过 Builder 调用配置，并运行在由你掌控的运行时之上。"
+  },
+  "homepage.code.producer.message.title": {
+    "message": "经过校验的消息"
+  },
+  "homepage.code.producer.message.text": {
+    "message": "消息在构建时即完成校验，早于任何网络传输。"
+  },
+  "homepage.code.producer.result.title": {
+    "message": "必须处理的返回值"
+  },
+  "homepage.code.producer.result.text": {
+    "message": "每次发送都会返回带类型的结果，其中包含发送状态、消息 ID 与队列位点。"
+  },
+  "homepage.code.consumer.setup.title": {
+    "message": "显式的配置"
+  },
+  "homepage.code.consumer.setup.text": {
+    "message": "消费者组、起始位点与提交方式，在调用处一目了然。"
+  },
+  "homepage.code.consumer.loop.title": {
+    "message": "由你掌控消费循环"
+  },
+  "homepage.code.consumer.loop.text": {
+    "message": "LitePull 按你的节奏批量交付消息；需要回调或回执时，还有 Push 与 POP 可选。"
+  },
+  "homepage.code.consumer.commit.title": {
+    "message": "进度由你决定"
+  },
+  "homepage.code.consumer.commit.text": {
+    "message": "只有在业务处理成功之后，才提交消费位点。"
+  },
+  "homepage.code.manifest.crates.title": {
+    "message": "已发布至 crates.io"
+  },
+  "homepage.code.manifest.crates.text": {
+    "message": "客户端、模型、运行时与可观测性 Crate 以同一版本号统一发布。"
+  },
+  "homepage.code.manifest.tokio.title": {
+    "message": "基于 Tokio"
+  },
+  "homepage.code.manifest.tokio.text": {
+    "message": "端到端异步，可与你已在使用的宏、信号与定时器协同工作。"
+  },
+  "homepage.code.link.producer": {
+    "message": "Producer 指南"
+  },
+  "homepage.code.link.consumer": {
+    "message": "Consumer 指南"
+  },
+  "homepage.code.link.api": {
+    "message": "Rust API 参考"
+  },
+  "homepage.eco.eyebrow": {
+    "message": "生态"
+  },
+  "homepage.eco.title": {
+    "message": "一个工作区，一整套消息平台"
+  },
+  "homepage.eco.lead": {
+    "message": "服务、类库与运维工具在同一个仓库中协同演进。"
+  },
+  "homepage.eco.services.title": {
+    "message": "核心服务"
+  },
+  "homepage.eco.services.text": {
+    "message": "NameServer、Broker、Proxy 与 Controller：RocketMQ 集群中可独立部署的运行时。"
+  },
+  "homepage.eco.services.link": {
+    "message": "架构总览"
+  },
+  "homepage.eco.libraries.title": {
+    "message": "可复用的 Crate"
+  },
+  "homepage.eco.libraries.text": {
+    "message": "客户端 SDK、协议、传输、存储引擎、运行时与认证，均可从 crates.io 单独引入使用。"
+  },
+  "homepage.eco.libraries.link": {
+    "message": "模块地图"
+  },
+  "homepage.eco.operations.title": {
+    "message": "运维与 AI"
+  },
+  "homepage.eco.operations.text": {
+    "message": "Admin CLI 与 TUI、Web 与桌面 Dashboard、MCP 服务以及 AI SRE 工作流。"
+  },
+  "homepage.eco.operations.link": {
+    "message": "生态指南"
+  },
+  "homepage.start.eyebrow": {
+    "message": "快速开始"
+  },
+  "homepage.start.title": {
+    "message": "从克隆仓库到第一条消息"
+  },
+  "homepage.start.lead": {
+    "message": "四个步骤，从源码拉起本地集群，并发出你的第一批消息。"
+  },
+  "homepage.start.shell.label": {
+    "message": "命令行环境"
+  },
+  "homepage.start.clone.title": {
+    "message": "克隆并构建"
+  },
+  "homepage.start.clone.text": {
+    "message": "获取工作区源码，使用固定的 Rust 1.95 工具链完成构建。"
+  },
+  "homepage.start.namesrv.title": {
+    "message": "启动 NameServer"
+  },
+  "homepage.start.namesrv.text": {
+    "message": "Broker 与客户端的路由注册中心，默认监听 127.0.0.1:9876。"
+  },
+  "homepage.start.broker.title": {
+    "message": "启动 Broker"
+  },
+  "homepage.start.broker.text": {
+    "message": "为 Broker 指定存放数据的主目录，并让它连接 NameServer。"
+  },
+  "homepage.start.client.title": {
+    "message": "发送与消费"
+  },
+  "homepage.start.client.text": {
+    "message": "先启动消费者，再在另一个终端中运行生产者。"
+  },
+  "homepage.start.link.guide": {
+    "message": "完整的首条消息教程"
+  },
+  "homepage.start.link.install": {
+    "message": "安装方式"
+  },
+  "homepage.cta.title": {
+    "message": "与我们一起构建下一代消息系统"
+  },
+  "homepage.cta.lead": {
+    "message": "RocketMQ-Rust 在开源社区中公开演进。欢迎为仓库点亮 Star、参与讨论，或者认领一个 good first issue。"
+  },
+  "homepage.cta.discussions": {
+    "message": "参与讨论"
+  },
+  "homepage.cta.contribute": {
+    "message": "贡献指南"
+  },
+  "homepage.cta.issues": {
+    "message": "浏览 good first issue"
+  },
+  "homepage.cta.disclaimer": {
+    "message": "RocketMQ-Rust 是独立的社区项目，并非 Apache 软件基金会的官方发行版。Apache RocketMQ 是 Apache 软件基金会的商标。"
+  }
+}

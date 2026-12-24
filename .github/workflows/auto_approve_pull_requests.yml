@@ -1,0 +1,123 @@
+name: Auto Approve Pull Requests
+
+on:
+  # GitHub Actions does not emit check_suite triggers for its own check suites.
+  workflow_run:
+    workflows: [ "PR opened", "PR review updated", "RocketMQ Rust CI" ]
+    types: [ completed ]
+  check_suite:
+    types: [ completed ]
+
+permissions:
+  pull-requests: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: approve-${{ github.event.workflow_run.pull_requests[0].number || github.event.check_suite.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  auto-approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+        (github.event.workflow_run.path == '.github/workflows/pr-opened.yml' ||
+         github.event.workflow_run.path == '.github/workflows/pr-review-updated.yml' ||
+         github.event.workflow_run.path == '.github/workflows/rocketmq-rust-ci.yaml')) ||
+      (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0])
+
+    steps:
+      - name: Verify required status checks
+        id: check-status
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ secrets.BOT_TOKEN }}
+          script: |
+            // Completion events trigger another short check; do not occupy a runner waiting for CI.
+            // This privileged workflow reads metadata only: never check out or execute PR code.
+            const { owner, repo } = context.repo;
+            const { workflow_run, check_suite } = context.payload;
+            if (workflow_run && workflow_run.event !== 'pull_request') return false;
+            const eventHead = workflow_run?.head_sha || check_suite?.head_sha;
+            const linked = workflow_run?.pull_requests || check_suite?.pull_requests || [];
+            if (linked.length > 1) return false;
+            let [candidate] = linked;
+            // Fork workflow completions can omit pull_requests; resolve them through the commit API.
+            if (!candidate && workflow_run) {
+              const associated = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
+                owner, repo, commit_sha: eventHead, per_page: 100,
+              });
+              const current = associated.filter(pr =>
+                pr.state === 'open' && pr.head.sha === eventHead &&
+                workflow_run.head_repository?.id && pr.head.repo?.id === workflow_run.head_repository.id &&
+                pr.head.ref === workflow_run.head_branch &&
+                pr.base.repo.full_name === `${owner}/${repo}`
+              );
+              if (current.length !== 1) return false;
+              [candidate] = current;
+            }
+            if (!candidate) return false;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: candidate.number });
+            if (pr.state !== 'open' || pr.draft || pr.head.sha !== eventHead) return false;
+
+            const { data: branch } = await github.rest.repos.getBranch({
+              owner, repo, branch: pr.base.ref,
+            });
+            const protection = branch.protection?.required_status_checks;
+            const appChecks = protection?.checks || [];
+            const required = [...appChecks, ...(protection?.contexts || [])
+              .filter(name => !appChecks.some(check => check.context === name))
+              .map(context => ({ context, app_id: null }))];
+            if (required.length === 0) {
+              core.info('No required checks were returned; leave approval to a reviewer.');
+              return false;
+            }
+
+            const checks = await github.paginate(github.rest.checks.listForRef, {
+              owner, repo, ref: pr.head.sha, filter: 'latest', per_page: 100,
+            });
+            const { data: combined } = await github.rest.repos.getCombinedStatusForRef({
+              owner, repo, ref: pr.head.sha,
+            });
+            const successful = new Set(['success', 'neutral', 'skipped']);
+            const ready = required.every(({ context: name, app_id }) => {
+              const appBound = app_id != null && app_id !== -1;
+              const matching = checks.filter(check =>
+                check.name === name && (!appBound || check.app?.id === app_id)
+              );
+              const legacy = appBound ? [] : combined.statuses.filter(status => status.context === name);
+              if (matching.length === 0 && legacy.length === 0) return false;
+              return matching.every(check =>
+                check.status === 'completed' && successful.has(check.conclusion)
+              ) && legacy.every(status => status.state === 'success');
+            });
+            core.info(ready ? 'Required checks passed.' : 'Required checks are missing, pending, or failed.');
+            if (ready) {
+              core.setOutput('pull_request_number', pr.number);
+              core.setOutput('checked_commit', pr.head.sha);
+            }
+            return ready;
+
+      - name: Auto approve PR
+        if: steps.check-status.outputs.result == 'true'
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ steps.check-status.outputs.pull_request_number }}
+          CHECKED_COMMIT: ${{ steps.check-status.outputs.checked_commit }}
+        with:
+          github-token: ${{ secrets.BOT_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = Number(process.env.PR_NUMBER);
+            const commit_id = process.env.CHECKED_COMMIT;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pr.state !== 'open' || pr.draft || pr.head.sha !== commit_id) {
+              core.info('PR changed after checking; wait for its next completion event.');
+              return;
+            }
+            await github.rest.pulls.createReview({
+              owner, repo, pull_number, commit_id, event: 'APPROVE',
+              body: 'LGTM - Required CI checks passed ✅',
+            });

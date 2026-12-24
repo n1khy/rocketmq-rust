@@ -1,0 +1,705 @@
+// Copyright 2023 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::ClientError;
+use cheetah_string::CheetahString;
+use rocketmq_model::common::message::message_queue::MessageQueue;
+use rocketmq_model::message::Message;
+use rocketmq_model::message::Outgoing;
+use rocketmq_model::message::StoredMessage;
+
+use crate::base::query_result::QueryResult;
+use crate::producer::default_mq_producer::DefaultMQProducer;
+use crate::producer::message_producer::MessageProducer;
+use crate::producer::send_callback::ArcSendCallback;
+use crate::producer::send_result::SendResult;
+use crate::producer::transaction_listener::ArcTransactionListener;
+use crate::producer::transaction_listener::TransactionListener;
+use crate::producer::transaction_mq_produce_builder::TransactionMQProducerBuilder;
+use crate::producer::transaction_send_result::TransactionSendResult;
+use crate::runtime::ClientRuntime;
+use crate::session::ClientSession;
+use crate::session::ClientSessionProvider;
+
+/// Configuration for transaction message producer
+///
+/// Controls transaction check behavior, aligning with Java's TransactionMQProducer.
+#[derive(Clone)]
+pub struct TransactionProducerConfig {
+    /// Transaction listener for executing and checking local transactions
+    pub transaction_listener: Option<ArcTransactionListener>,
+
+    /// Deprecated Java-style transaction check listener facade.
+    pub transaction_check_listener: Option<ArcTransactionListener>,
+
+    /// Minimum size of transaction check thread pool (corresponds to Java checkThreadPoolMinSize)
+    ///
+    /// Minimum transaction check setting used for Java-compatible startup validation.
+    /// It defaults to `1` and must be positive and at most `check_thread_pool_max_size`.
+    /// The maximum sets the number of worker permits.
+    pub check_thread_pool_min_size: u32,
+
+    /// Maximum size of transaction check thread pool (corresponds to Java checkThreadPoolMaxSize)
+    ///
+    /// This controls concurrency admitted to the injected client runtime's blocking lane.
+    pub check_thread_pool_max_size: u32,
+
+    /// Maximum number of outstanding broker transaction checks
+    /// (Java `checkRequestHoldMax`). Includes checks waiting for a worker
+    /// and checks already running. A new check is rejected immediately
+    /// when no request permit is available. Defaults to 2000.
+    pub check_request_hold_max: u32,
+}
+
+impl Default for TransactionProducerConfig {
+    fn default() -> Self {
+        Self {
+            transaction_listener: None,
+            transaction_check_listener: None,
+            check_thread_pool_min_size: 1,
+            check_thread_pool_max_size: 1,
+            check_request_hold_max: 2000,
+        }
+    }
+}
+
+pub struct TransactionMQProducer {
+    default_producer: DefaultMQProducer,
+    transaction_producer_config: TransactionProducerConfig,
+}
+
+impl TransactionMQProducer {
+    pub fn builder(client_runtime: Arc<ClientRuntime>) -> TransactionMQProducerBuilder {
+        TransactionMQProducerBuilder::new(client_runtime)
+    }
+
+    #[must_use]
+    pub fn client_session(&self) -> Option<&ClientSession> {
+        self.default_producer.client_session()
+    }
+
+    pub(crate) fn new(
+        transaction_producer_config: TransactionProducerConfig,
+        default_producer: DefaultMQProducer,
+    ) -> Self {
+        Self {
+            default_producer,
+            transaction_producer_config,
+        }
+    }
+
+    pub(crate) fn default_producer_mut(&mut self) -> &mut DefaultMQProducer {
+        &mut self.default_producer
+    }
+
+    pub async fn start(&mut self) -> crate::ClientResult<()> {
+        <Self as MessageProducer>::start(self).await
+    }
+
+    pub async fn shutdown(&mut self) {
+        <Self as MessageProducer>::shutdown(self).await;
+    }
+
+    pub async fn send_message_in_transaction<T>(
+        &self,
+        msg: Message,
+        arg: Option<T>,
+    ) -> crate::ClientResult<TransactionSendResult>
+    where
+        T: std::any::Any + Sync + Send,
+    {
+        <Self as MessageProducer>::send_message_in_transaction(self, msg, arg).await
+    }
+
+    pub fn set_transaction_listener(&mut self, transaction_listener: impl TransactionListener) {
+        self.set_transaction_listener_arc(Arc::new(transaction_listener));
+    }
+
+    pub fn transaction_listener(&self) -> Option<ArcTransactionListener> {
+        self.transaction_producer_config.transaction_listener.clone()
+    }
+
+    pub fn get_transaction_listener(&self) -> Option<ArcTransactionListener> {
+        self.transaction_listener()
+    }
+
+    pub fn transaction_check_listener(&self) -> Option<ArcTransactionListener> {
+        self.transaction_producer_config.transaction_check_listener.clone()
+    }
+
+    pub fn get_transaction_check_listener(&self) -> Option<ArcTransactionListener> {
+        self.transaction_check_listener()
+    }
+
+    pub fn set_transaction_check_listener(&mut self, transaction_check_listener: impl TransactionListener) {
+        self.set_transaction_check_listener_arc(Arc::new(transaction_check_listener));
+    }
+
+    pub fn set_transaction_check_listener_arc(&mut self, transaction_check_listener: ArcTransactionListener) {
+        self.transaction_producer_config.transaction_check_listener = Some(transaction_check_listener);
+    }
+
+    pub fn set_transaction_listener_arc(&mut self, transaction_listener: ArcTransactionListener) {
+        self.transaction_producer_config.transaction_listener = Some(transaction_listener.clone());
+        if let Some(default_mqproducer_impl) = self.default_producer.default_mqproducer_impl.as_ref() {
+            default_mqproducer_impl.set_transaction_listener(transaction_listener);
+        } else {
+            tracing::warn!("DefaultMQProducerImpl is not initialized; transaction listener stored in config");
+        }
+    }
+
+    pub fn check_thread_pool_min_size(&self) -> u32 {
+        self.transaction_producer_config.check_thread_pool_min_size
+    }
+
+    pub fn get_check_thread_pool_min_size(&self) -> u32 {
+        self.check_thread_pool_min_size()
+    }
+
+    pub fn set_check_thread_pool_min_size(&mut self, check_thread_pool_min_size: u32) {
+        self.transaction_producer_config.check_thread_pool_min_size = check_thread_pool_min_size;
+    }
+
+    pub fn check_thread_pool_max_size(&self) -> u32 {
+        self.transaction_producer_config.check_thread_pool_max_size
+    }
+
+    pub fn get_check_thread_pool_max_size(&self) -> u32 {
+        self.check_thread_pool_max_size()
+    }
+
+    pub fn set_check_thread_pool_max_size(&mut self, check_thread_pool_max_size: u32) {
+        self.transaction_producer_config.check_thread_pool_max_size = check_thread_pool_max_size;
+    }
+
+    pub fn check_request_hold_max(&self) -> u32 {
+        self.transaction_producer_config.check_request_hold_max
+    }
+
+    pub fn get_check_request_hold_max(&self) -> u32 {
+        self.check_request_hold_max()
+    }
+
+    pub fn set_check_request_hold_max(&mut self, check_request_hold_max: u32) {
+        self.transaction_producer_config.check_request_hold_max = check_request_hold_max;
+    }
+
+    #[inline]
+    pub fn is_use_tls(&self) -> bool {
+        self.default_producer.is_use_tls()
+    }
+
+    #[inline]
+    pub fn set_use_tls(&mut self, use_tls: bool) {
+        self.default_producer.set_use_tls(use_tls);
+    }
+}
+
+impl ClientSessionProvider for TransactionMQProducer {
+    fn client_session(&self) -> Option<&ClientSession> {
+        self.default_producer.client_session()
+    }
+}
+
+impl MessageProducer for TransactionMQProducer {
+    async fn start(&mut self) -> crate::ClientResult<()> {
+        let transaction_listener = self.transaction_producer_config.transaction_listener.clone();
+        let default_mqproducer_impl = self
+            .default_producer
+            .default_mqproducer_impl
+            .as_ref()
+            .ok_or(ClientError::not_initialized("DefaultMQProducerImpl is not initialized"))?;
+        if let Some(transaction_listener) = transaction_listener {
+            default_mqproducer_impl.set_transaction_listener(transaction_listener);
+        }
+        default_mqproducer_impl.init_transaction_env(
+            self.transaction_producer_config.check_thread_pool_min_size,
+            self.transaction_producer_config.check_thread_pool_max_size,
+            self.transaction_producer_config.check_request_hold_max,
+        )?;
+        self.default_producer.start().await
+    }
+
+    async fn shutdown(&mut self) {
+        self.default_producer.shutdown().await;
+        if let Some(default_mqproducer_impl) = self.default_producer.default_mqproducer_impl.as_ref() {
+            default_mqproducer_impl.destroy_transaction_env().await;
+        }
+    }
+
+    async fn fetch_publish_message_queues(&mut self, topic: &str) -> crate::ClientResult<Vec<MessageQueue>> {
+        self.default_producer.fetch_publish_message_queues(topic).await
+    }
+
+    async fn create_topic(
+        &mut self,
+        key: &str,
+        new_topic: &str,
+        queue_num: i32,
+        attributes: HashMap<String, String>,
+    ) -> crate::ClientResult<()> {
+        self.default_producer
+            .create_topic(key, new_topic, queue_num, attributes)
+            .await
+    }
+
+    async fn create_topic_with_flag(
+        &mut self,
+        key: &str,
+        new_topic: &str,
+        queue_num: i32,
+        topic_sys_flag: i32,
+        attributes: HashMap<String, String>,
+    ) -> crate::ClientResult<()> {
+        self.default_producer
+            .create_topic_with_flag(key, new_topic, queue_num, topic_sys_flag, attributes)
+            .await
+    }
+
+    async fn search_offset(&mut self, mq: &MessageQueue, timestamp: u64) -> crate::ClientResult<i64> {
+        self.default_producer.search_offset(mq, timestamp).await
+    }
+
+    async fn max_offset(&mut self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.default_producer.max_offset(mq).await
+    }
+
+    async fn min_offset(&mut self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.default_producer.min_offset(mq).await
+    }
+
+    async fn earliest_msg_store_time(&mut self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.default_producer.earliest_msg_store_time(mq).await
+    }
+
+    async fn query_message(
+        &mut self,
+        topic: &str,
+        key: &str,
+        max_num: i32,
+        begin: u64,
+        end: u64,
+    ) -> crate::ClientResult<QueryResult> {
+        self.default_producer
+            .query_message(topic, key, max_num, begin, end)
+            .await
+    }
+
+    async fn view_message(&mut self, topic: &str, msg_id: &str) -> crate::ClientResult<StoredMessage> {
+        self.default_producer.view_message(topic, msg_id).await
+    }
+
+    async fn send<M>(&self, msg: M) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send(msg).await
+    }
+
+    async fn send_with_timeout<M>(&self, msg: M, timeout: u64) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send_with_timeout(msg, timeout).await
+    }
+
+    async fn send_with_callback<M, F>(&self, msg: M, send_callback: F) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer.send_with_callback(msg, send_callback).await
+    }
+
+    async fn send_with_callback_timeout<F, M>(&self, msg: M, send_callback: F, timeout: u64) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer
+            .send_with_callback_timeout(msg, send_callback, timeout)
+            .await
+    }
+
+    async fn send_oneway<M>(&self, msg: M) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send_oneway(msg).await
+    }
+
+    async fn send_to_queue<M>(&self, msg: M, mq: MessageQueue) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send_to_queue(msg, mq).await
+    }
+
+    async fn send_to_queue_with_timeout<M>(
+        &self,
+        msg: M,
+        mq: MessageQueue,
+        timeout: u64,
+    ) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send_to_queue_with_timeout(msg, mq, timeout).await
+    }
+
+    async fn send_to_queue_with_callback<M, F>(
+        &self,
+        msg: M,
+        mq: MessageQueue,
+        send_callback: F,
+    ) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_to_queue_with_callback(msg, mq, send_callback)
+            .await
+    }
+
+    async fn send_to_queue_with_callback_timeout<M, F>(
+        &self,
+        msg: M,
+        mq: MessageQueue,
+        send_callback: F,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_to_queue_with_callback_timeout(msg, mq, send_callback, timeout)
+            .await
+    }
+
+    async fn send_oneway_to_queue<M>(&self, msg: M, mq: MessageQueue) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+    {
+        self.default_producer.send_oneway_to_queue(msg, mq).await
+    }
+
+    async fn send_with_selector<M, S, T>(&self, msg: M, selector: S, arg: T) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send + Sync,
+    {
+        self.default_producer.send_with_selector(msg, selector, arg).await
+    }
+
+    async fn send_with_selector_timeout<M, S, T>(
+        &self,
+        msg: M,
+        selector: S,
+        arg: T,
+        timeout: u64,
+    ) -> crate::ClientResult<Option<SendResult>>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send + Sync,
+    {
+        self.default_producer
+            .send_with_selector_timeout(msg, selector, arg, timeout)
+            .await
+    }
+
+    async fn send_with_selector_callback<M, S, T>(
+        &self,
+        msg: M,
+        selector: S,
+        arg: T,
+        send_callback: Option<ArcSendCallback>,
+    ) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send + Sync,
+    {
+        self.default_producer
+            .send_with_selector_callback(msg, selector, arg, send_callback)
+            .await
+    }
+
+    async fn send_with_selector_callback_timeout<M, S, T>(
+        &self,
+        msg: M,
+        selector: S,
+        arg: T,
+        send_callback: Option<ArcSendCallback>,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_with_selector_callback_timeout(msg, selector, arg, send_callback, timeout)
+            .await
+    }
+
+    async fn send_oneway_with_selector<M, S, T>(&self, msg: M, selector: S, arg: T) -> crate::ClientResult<()>
+    where
+        M: Into<Outgoing> + Send + Sync,
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_oneway_with_selector(msg, selector, arg)
+            .await
+    }
+
+    async fn send_message_in_transaction<T>(
+        &self,
+        mut msg: Message,
+        arg: Option<T>,
+    ) -> crate::ClientResult<TransactionSendResult>
+    where
+        T: std::any::Any + Sync + Send,
+    {
+        let transaction_listener = self
+            .transaction_producer_config
+            .transaction_listener
+            .clone()
+            .ok_or_else(|| crate::mq_client_err!("TransactionListener is null"))?;
+
+        msg.set_topic(self.default_producer.with_namespace(msg.topic()));
+        let default_mqproducer_impl =
+            self.default_producer
+                .default_mqproducer_impl
+                .as_ref()
+                .ok_or(crate::ClientError::not_initialized(
+                    "DefaultMQProducerImpl is not initialized",
+                ))?;
+        default_mqproducer_impl.set_transaction_listener(transaction_listener);
+        default_mqproducer_impl
+            .send_message_in_transaction(msg, arg.map(|x| Box::new(x) as Box<dyn Any + Sync + Send>))
+            .await
+    }
+
+    async fn send_batch(&self, msgs: Vec<Message>) -> crate::ClientResult<SendResult> {
+        self.default_producer.send_batch(msgs).await
+    }
+
+    async fn send_batch_with_timeout(&self, msgs: Vec<Message>, timeout: u64) -> crate::ClientResult<SendResult> {
+        self.default_producer.send_batch_with_timeout(msgs, timeout).await
+    }
+
+    async fn send_batch_to_queue(&self, msgs: Vec<Message>, mq: MessageQueue) -> crate::ClientResult<SendResult> {
+        self.default_producer.send_batch_to_queue(msgs, mq).await
+    }
+
+    async fn send_batch_to_queue_with_timeout(
+        &self,
+        msgs: Vec<Message>,
+        mq: MessageQueue,
+        timeout: u64,
+    ) -> crate::ClientResult<SendResult> {
+        self.default_producer
+            .send_batch_to_queue_with_timeout(msgs, mq, timeout)
+            .await
+    }
+
+    async fn send_batch_with_callback<F>(&self, msgs: Vec<Message>, f: F) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer.send_batch_with_callback(msgs, f).await
+    }
+
+    async fn send_batch_with_callback_timeout<F>(
+        &self,
+        msgs: Vec<Message>,
+        f: F,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_batch_with_callback_timeout(msgs, f, timeout)
+            .await
+    }
+
+    async fn send_batch_to_queue_with_callback<F>(
+        &self,
+        msgs: Vec<Message>,
+        mq: MessageQueue,
+        f: F,
+    ) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_batch_to_queue_with_callback(msgs, mq, f)
+            .await
+    }
+
+    async fn send_batch_to_queue_with_callback_timeout<F>(
+        &self,
+        msgs: Vec<Message>,
+        mq: MessageQueue,
+        f: F,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&SendResult>, Option<&ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .send_batch_to_queue_with_callback_timeout(msgs, mq, f, timeout)
+            .await
+    }
+
+    async fn request(&self, msg: Message, timeout: u64) -> crate::ClientResult<Box<StoredMessage>> {
+        self.default_producer.request(msg, timeout).await
+    }
+
+    async fn request_with_callback<F>(&self, msg: Message, request_callback: F, timeout: u64) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&StoredMessage>, Option<&crate::ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .request_with_callback(msg, request_callback, timeout)
+            .await
+    }
+
+    async fn request_with_selector<S, T>(
+        &self,
+        msg: Message,
+        selector: S,
+        arg: T,
+        timeout: u64,
+    ) -> crate::ClientResult<Box<StoredMessage>>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        self.default_producer
+            .request_with_selector(msg, selector, arg, timeout)
+            .await
+    }
+
+    async fn request_with_selector_callback<S, T, F>(
+        &self,
+        msg: Message,
+        selector: S,
+        arg: T,
+        request_callback: F,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        F: Fn(Option<&StoredMessage>, Option<&crate::ClientError>) + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        self.default_producer
+            .request_with_selector_callback(msg, selector, arg, request_callback, timeout)
+            .await
+    }
+
+    async fn request_to_queue(
+        &self,
+        msg: Message,
+        mq: MessageQueue,
+        timeout: u64,
+    ) -> crate::ClientResult<Box<StoredMessage>> {
+        self.default_producer.request_to_queue(msg, mq, timeout).await
+    }
+
+    async fn request_to_queue_with_callback<F>(
+        &self,
+        msg: Message,
+        mq: MessageQueue,
+        request_callback: F,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        F: Fn(Option<&StoredMessage>, Option<&crate::ClientError>) + Send + Sync + 'static,
+    {
+        self.default_producer
+            .request_to_queue_with_callback(msg, mq, request_callback, timeout)
+            .await
+    }
+
+    async fn recall_message(
+        &self,
+        topic: impl Into<CheetahString>,
+        recall_handle: impl Into<CheetahString>,
+    ) -> crate::ClientResult<String> {
+        self.default_producer.recall_message(topic, recall_handle).await
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_getter_aliases_delegate_to_transaction_config() {
+        let producer =
+            TransactionMQProducer::builder(crate::runtime::test_client_runtime("transaction-producer-getter-test"))
+                .build();
+
+        assert!(producer.get_transaction_listener().is_none());
+    }
+
+    #[test]
+    fn use_tls_facade_and_builder_delegate_to_default_producer_like_java_client_config() {
+        let mut producer =
+            TransactionMQProducer::builder(crate::runtime::test_client_runtime("transaction-producer-test"))
+                .producer_group("transaction_tls_group")
+                .use_tls(true)
+                .build();
+
+        assert!(producer.is_use_tls());
+        assert!(producer.default_producer.is_use_tls());
+        assert!(producer
+            .default_producer
+            .default_mqproducer_impl
+            .as_ref()
+            .expect("producer impl should exist")
+            .is_use_tls());
+
+        producer.set_use_tls(false);
+
+        assert!(!producer.is_use_tls());
+        assert!(!producer.default_producer.is_use_tls());
+        assert!(!producer
+            .default_producer
+            .default_mqproducer_impl
+            .as_ref()
+            .expect("producer impl should exist")
+            .is_use_tls());
+    }
+}

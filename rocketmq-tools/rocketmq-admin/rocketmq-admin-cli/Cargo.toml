@@ -1,0 +1,97 @@
+# Copyright 2023 The RocketMQ Rust Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+[package]
+name                   = "rocketmq-admin-cli"
+default-run            = "rocketmq-admin-cli"
+version.workspace      = true
+authors.workspace      = true
+edition                = "2024"
+homepage.workspace     = true
+repository.workspace   = true
+license.workspace      = true
+keywords               = ["rocketmq", "cli", "admin", "messaging", "rocketmq-rust"]
+categories             = ["command-line-utilities", "development-tools"]
+readme                 = "README.md"
+description            = "Command-line interface for managing RocketMQ-Rust and Apache RocketMQ clusters"
+rust-version.workspace = true
+
+[features]
+tls = ["rocketmq-admin-core/tls"]
+
+[dependencies]
+rocketmq-admin-core = { workspace = true, features = [
+  "client-adapter",
+  "named-context",
+  "rocksdb-export",
+] }
+rocketmq-error      = { workspace = true }
+rocketmq-filter     = { workspace = true }
+rocketmq-model      = { workspace = true }
+rocketmq-protocol   = { workspace = true }
+rocketmq-runtime    = { workspace = true }
+
+uuid = { workspace = true }
+zeroize = { workspace = true }
+aho-corasick = "1.1"
+bytes = { workspace = true }
+cheetah-string = { workspace = true }
+chrono = "0.4"
+clap = { version = "4.6.1", features = ["derive"] }
+clap_complete = "4.6"
+colored = "3.1"
+dialoguer = "0.12"
+encoding_rs = "0.8"
+futures = "0.3.32"
+indicatif = "0.18"
+regex = "1.12.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+sha2 = "0.11"
+strsim = "0.11"
+tabled = { version = "0.22.0", features = ["derive"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["event", "fs", "process"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))'.dev-dependencies]
+rustix = { version = "1.1", features = ["pty"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_IO",
+  "Wdk_Storage_FileSystem",
+  "Win32_System_Threading",
+  "Win32_System_SystemServices",
+] }
+
+[[bin]]
+name = "rocketmq-admin-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "rocketmq-rs"
+path = "src/bin/rocketmq_rs.rs"

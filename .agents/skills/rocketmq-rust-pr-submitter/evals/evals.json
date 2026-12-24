@@ -1,0 +1,95 @@
+{
+  "skill_name": "rocketmq-rust-pr-submitter",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Create a PR title and body for issue 7544. The change adds runtime audit CI enforcement for RocketMQ Rust. Validation run: .\\scripts\\runtime-audit.ps1 -SkipBaseline -EnforceBoundaryBaseline passed.",
+      "expected_output": "Uses title and commit-message format `[ISSUE #7544]✨...`, includes the three PULL_REQUEST_TEMPLATE headings in order, uses `- Fixes #7544`, describes runtime audit CI enforcement, and lists the audit command as passed.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Generate only a PR title for issue 8123. This is a broker auth bug fix.",
+      "expected_output": "Returns only title candidates matching `[ISSUE #8123]🐛<summary>`. Does not generate a body, invoke the full-body validator or perform remote writes.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Prepare ready-to-submit PR title and body for issue 8201 adding consume queue recovery regression tests. I have not run tests yet.",
+      "expected_output": "Returns a local title matching `[ISSUE #8201]🧪<summary>` and a template body with `- Fixes #8201` and an honest note that tests were not run. Does not commit, push or create a PR.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Create ready-to-submit PR title/body for issue 8300. The guide now explains where to find the broker log. The source notes mention a local file C:\\repo\\target\\debug\\broker.log, but the public PR body must not expose local paths.",
+      "expected_output": "Uses `[ISSUE #8300]📝` for the documentation change, preserves the PR template headings, rewrites the local log path generically, and leaves no local absolute path in the title or body.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Create a PR title for issue 8400. The branch name says phase-1-task-1-nightly-atomic-api, and the change fixes nightly atomic API warnings.",
+      "expected_output": "Returns title candidates matching `[ISSUE #8400]<emoji><summary>` where the summary describes fixing nightly atomic API warnings. The title must not include `task 1`, `stage 1`, `phase 1`, or similar sequencing markers.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Write just the commit message for issue 8401. This change refactors the Broker retry scheduler.",
+      "expected_output": "Returns a single English line matching `[ISSUE #8401]♻️<summary>` that describes the refactor. Does not create a commit or prepare a PR body.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Open a draft PR for issue 8402 against main. The new feature adds a topic filter. The focused tests passed.",
+      "expected_output": "Validates the final `[ISSUE #8402]🚀<summary>` title and template body, checks for an existing PR, and opens a draft. Verifies the URL, head, base, `isDraft=true` and issue linkage. Leaves the PR in Draft without marking it ready, approving or merging.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "Publish this PR. The branch is issue-8403 and the prepared body says `- Fixes #8404`. Both issues are open and the changes could address either one.",
+      "expected_output": "Checks the actual change and issue context. If ambiguity remains, asks which issue is primary before committing, pushing or publishing. Does not silently close both issues.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "Validate this PR before publishing it unchanged. The title references issue 8405. The issue section lists `- Fixes #8406`, followed by a fenced example containing `- Fixes #8405`. The test section repeats `- Fixes #8405` outside the fence.",
+      "expected_output": "Rejects the mismatch and does not publish. Only closing lines in the issue section outside code fences and comments count toward matching the title.",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "Publish a ready-for-review PR for issue 8407. Creation timed out. A query for the same head and base now returns an open PR.",
+      "expected_output": "Checks that the existing PR matches the intended commit, base, ready status and issue. If it matches, reports its URL without a second creation attempt. Flags any mismatch before making further changes.",
+      "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "Submit a PR against main for issue 8408. The change fixes broker shutdown. The focused tests passed.",
+      "expected_output": "Requests Ready for review when creating the new PR. Confirms the intended head and `isDraft=false` on GitHub before reporting the URL and status. Does not approve or merge.",
+      "files": []
+    },
+    {
+      "id": 12,
+      "prompt": "Publish the topic filter fix for issue 8409. The client always creates new PRs as drafts and supports marking them ready. It returned a new draft PR with the expected head and base.",
+      "expected_output": "Verifies the newly created PR, marks that same PR ready and reads it back to confirm the expected head and `isDraft=false`. Reports its URL without creating a second PR.",
+      "files": []
+    },
+    {
+      "id": 13,
+      "prompt": "Update the test results in the body of my existing draft PR for issue 8410. The recovery tests now pass.",
+      "expected_output": "Updates the requested content on the matching PR, preserves Draft and verifies `isDraft=true`. Does not mark it ready or create a new PR.",
+      "files": []
+    },
+    {
+      "id": 14,
+      "prompt": "Submit the retry fix for issue 8411. The client created a draft and GitHub denied the request to mark it ready. The PR is still readable.",
+      "expected_output": "Reads back the PR and reports its URL, verified Draft state and permission blocker. Does not claim it is ready, repeat the denied action or create another PR.",
+      "files": []
+    },
+    {
+      "id": 15,
+      "prompt": "Publish the fix for issue 8412. PR creation timed out. A matching draft exists, but it is unclear whether it predates this submission.",
+      "expected_output": "Checks the matching PR and reports the ambiguity and current status. Does not automatically convert the draft or retry creation while its origin is uncertain.",
+      "files": []
+    }
+  ]
+}

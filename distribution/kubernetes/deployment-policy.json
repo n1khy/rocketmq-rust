@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "milestone": "P0-04",
+  "kubernetes_version": "1.32.0",
+  "helm_chart": "distribution/helm/rocketmq-rust",
+  "kustomize_base": "distribution/kubernetes/base",
+  "kustomize_secure_overlay": "distribution/kubernetes/overlays/secure",
+  "profiles": {
+    "development": "dev-single",
+    "production": "production-controller-ha"
+  },
+  "image": {
+    "mode": "local",
+    "repository_prefix": "rocketmq-rust",
+    "tag": "local",
+    "pull_policy": "Never",
+    "remote_push_enabled": false
+  },
+  "security": {
+    "profile": "restricted",
+    "uid": 10001,
+    "gid": 10001,
+    "read_only_rootfs": true,
+    "allow_privilege_escalation": false,
+    "drop_capabilities": [
+      "ALL"
+    ],
+    "seccomp_profile": "RuntimeDefault",
+    "service_account_token": false,
+    "inline_secret_kinds_forbidden": [
+      "Secret"
+    ],
+    "inline_secret_fields_forbidden": [
+      "data",
+      "stringData"
+    ],
+    "secret_mount_path": "/var/run/secrets/rocketmq"
+  },
+  "network": {
+    "default_deny": true,
+    "dns_ports": [
+      53
+    ],
+    "otel_endpoint": "http://otel-collector.observability.svc.cluster.local:4317",
+    "otel_port": 4317,
+    "client_namespace_label": "rocketmqrust.com/client-access",
+    "observability_namespace_label": "rocketmqrust.com/observability"
+  },
+  "topology": {
+    "default_key": "kubernetes.io/hostname",
+    "controller_keys": [
+      "kubernetes.io/hostname",
+      "topology.kubernetes.io/zone"
+    ]
+  },
+  "lifecycle": {
+    "milestone": "M11-10",
+    "health_port": 8088,
+    "readiness_path": "/readyz",
+    "liveness_path": "/livez",
+    "pre_stop_path": "/drainz",
+    "pre_stop_method": "GET",
+    "drain_request_methods": "GET,POST",
+    "shutdown_timeout_seconds": 45,
+    "termination_grace_period_seconds": 60,
+    "liveness_stale_seconds": 30,
+    "phase_order": [
+      "reject_admission",
+      "drain_sessions",
+      "flush_replicate",
+      "stop_background",
+      "telemetry",
+      "report"
+    ],
+    "tcp_probe_forbidden": true,
+    "duplicate_shutdown_extends_deadline": false
+  },
+  "services": {
+    "broker": {
+      "repository": "rocketmq-rust/broker",
+      "workload_kind": "StatefulSet",
+      "replicas": 3,
+      "config_path": "/etc/rocketmq/broker.toml",
+      "data_path": "/var/lib/rocketmq/broker",
+      "ports": [
+        8088,
+        10911,
+        10912
+      ],
+      "persistence": {
+        "required": true,
+        "size": "100Gi",
+        "storage_class_required": true,
+        "retention": "Retain"
+      },
+      "pdb": {
+        "min_available": 2
+      },
+      "resources": {
+        "requests": {
+          "cpu": "1000m",
+          "memory": "2Gi"
+        },
+        "limits": {
+          "cpu": "4000m",
+          "memory": "8Gi"
+        }
+      }
+    },
+    "namesrv": {
+      "repository": "rocketmq-rust/namesrv",
+      "workload_kind": "StatefulSet",
+      "replicas": 3,
+      "config_path": "/etc/rocketmq/namesrv.toml",
+      "data_path": "/var/lib/rocketmq/namesrv",
+      "ports": [
+        8088,
+        9876
+      ],
+      "persistence": {
+        "required": true,
+        "size": "2Gi",
+        "storage_class_required": true,
+        "retention": "Retain"
+      },
+      "pdb": {
+        "min_available": 2
+      },
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "256Mi"
+        },
+        "limits": {
+          "cpu": "1000m",
+          "memory": "1Gi"
+        }
+      }
+    },
+    "controller": {
+      "repository": "rocketmq-rust/controller",
+      "workload_kind": "StatefulSet",
+      "replicas": 3,
+      "quorum": 2,
+      "config_path": "/etc/rocketmq/controller-config",
+      "data_path": "/var/lib/rocketmq/controller",
+      "ports": [
+        8088,
+        60109,
+        60110
+      ],
+      "raft_bind_address": "0.0.0.0:60110",
+      "auto_initialize_cluster": true,
+      "storage_backend": "RocksDB",
+      "peer_service_ips_required": 3,
+      "peer_service_ip_fixture": [
+        "10.96.0.201",
+        "10.96.0.202",
+        "10.96.0.203"
+      ],
+      "persistence": {
+        "required": true,
+        "size": "10Gi",
+        "storage_class_required": true,
+        "retention": "Retain"
+      },
+      "pdb": {
+        "min_available": 2
+      },
+      "resources": {
+        "requests": {
+          "cpu": "500m",
+          "memory": "512Mi"
+        },
+        "limits": {
+          "cpu": "2000m",
+          "memory": "2Gi"
+        }
+      }
+    },
+    "proxy": {
+      "repository": "rocketmq-rust/proxy",
+      "workload_kind": "Deployment",
+      "replicas": 2,
+      "config_path": "/etc/rocketmq/proxy.toml",
+      "data_path": "/var/lib/rocketmq/proxy",
+      "ports": [
+        8080,
+        8081,
+        8088
+      ],
+      "persistence": {
+        "required": false
+      },
+      "pdb": {
+        "min_available": 1
+      },
+      "resources": {
+        "requests": {
+          "cpu": "500m",
+          "memory": "512Mi"
+        },
+        "limits": {
+          "cpu": "2000m",
+          "memory": "2Gi"
+        }
+      }
+    },
+    "mcp": {
+      "repository": "rocketmq-rust/mcp",
+      "workload_kind": "Deployment",
+      "replicas": 1,
+      "horizontal_scaling": false,
+      "config_path": "/etc/rocketmq/mcp.toml",
+      "data_path": "/var/lib/rocketmq/mcp",
+      "ports": [
+        8088,
+        8089
+      ],
+      "persistence": {
+        "required": true,
+        "scope": "audit",
+        "size": "10Gi",
+        "storage_class_required": true,
+        "retention": "Retain"
+      },
+      "pdb": {
+        "min_available": 1
+      },
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "256Mi"
+        },
+        "limits": {
+          "cpu": "1000m",
+          "memory": "1Gi"
+        }
+      }
+    }
+  },
+  "tools": {
+    "kind": {
+      "version": "v0.27.0",
+      "linux_amd64_sha256": "a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b",
+      "windows_amd64_sha256": "445ee4263d5de090d60d049453d9691a2587a17cb349aa5ab8f402a47e3c2490"
+    },
+    "kubectl": {
+      "version": "v1.32.2",
+      "linux_amd64_sha256": "4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea",
+      "windows_amd64_sha256": "cf51a1c6bf3b6ba6a5b549d1debf8aa6afb00c4c5a3d5d4bb1072f54cbe4390f"
+    },
+    "helm": {
+      "version": "v4.2.3",
+      "linux_amd64_sha256": "e9b88b4ee95b18c706839c28d3a0220e5bc470e9cd9262410c90793c45ff8b7c",
+      "windows_amd64_sha256": "5ca7de684c92d48b93d5c34a029fdda57b38e1eac04bc8541bdf1eb249388679"
+    },
+    "kustomize": {
+      "version": "v5.8.1",
+      "linux_amd64_sha256": "029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d",
+      "windows_amd64_sha256": "8ec7f5e815e526d4622c06df0a7793d8cfb6eb1c74f816b46166097fef8b26c6"
+    },
+    "kubeconform": {
+      "version": "v0.8.0",
+      "linux_amd64_sha256": "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883",
+      "windows_amd64_sha256": "e3f56102bcf4f50b034a567e2482a1c5330799983ddd655952310211aef73d93"
+    }
+  }
+}

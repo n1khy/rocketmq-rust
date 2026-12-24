@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "profile": "production",
+  "build_mode": {
+    "locked": true,
+    "release": true,
+    "default_features": true,
+    "local_images_only": true,
+    "remote_push_enabled": false,
+    "tag_pattern": "^rocketmq-rust/(broker|namesrv|controller|proxy|mcp):[0-9a-f]{7,12}$"
+  },
+  "config_bundle_files": [
+    "distribution/config/image-provenance.schema.json",
+    "distribution/config/image-sbom.schema.json",
+    "distribution/config/maintenance-policy.json",
+    "distribution/config/production-feature-profile.json",
+    "distribution/config/release-state.schema.json",
+    "distribution/helm/rocketmq-rust/files/maintenance-policy.json",
+    "distribution/helm/rocketmq-rust/templates/_helpers.tpl",
+    "distribution/helm/rocketmq-rust/templates/configmaps.yaml",
+    "distribution/helm/rocketmq-rust/templates/networkpolicies.yaml",
+    "distribution/helm/rocketmq-rust/templates/services.yaml",
+    "distribution/helm/rocketmq-rust/templates/servicemonitor.yaml",
+    "distribution/helm/rocketmq-rust/templates/workloads.yaml",
+    "distribution/helm/rocketmq-rust/values-production-controller-ha.yaml",
+    "distribution/helm/rocketmq-rust/values.schema.json",
+    "distribution/helm/rocketmq-rust/values.yaml",
+    "distribution/kubernetes/base/manifest.yaml",
+    "distribution/kubernetes/release-state-transition-policy.json",
+    "distribution/kubernetes/rollback-policy.json"
+  ],
+  "services": {
+    "broker": {
+      "package": "rocketmq-broker",
+      "manifest": "rocketmq-broker/Cargo.toml",
+      "binary": "rocketmq-broker-rust",
+      "docker_target": "broker",
+      "features": [
+        "otlp-metrics",
+        "otlp-traces",
+        "otlp-logs",
+        "tls",
+        "allocator-mimalloc"
+      ],
+      "resolved_features": [
+        "allocator-mimalloc",
+        "default",
+        "local_file_store",
+        "otel-logs",
+        "otel-metrics",
+        "otel-traces",
+        "otlp-logs",
+        "otlp-metrics",
+        "otlp-traces",
+        "tls"
+      ]
+    },
+    "namesrv": {
+      "package": "rocketmq-namesrv",
+      "manifest": "rocketmq-namesrv/Cargo.toml",
+      "binary": "rocketmq-namesrv-rust",
+      "docker_target": "namesrv",
+      "features": [
+        "observability",
+        "otlp-metrics",
+        "otlp-traces",
+        "otlp-logs",
+        "allocator-mimalloc"
+      ],
+      "resolved_features": [
+        "allocator-mimalloc",
+        "default",
+        "observability",
+        "otel-logs",
+        "otel-metrics",
+        "otel-traces",
+        "otlp-logs",
+        "otlp-metrics",
+        "otlp-traces",
+        "tls"
+      ]
+    },
+    "controller": {
+      "package": "rocketmq-controller",
+      "manifest": "rocketmq-controller/Cargo.toml",
+      "binary": "rocketmq-controller-rust",
+      "docker_target": "controller",
+      "features": [
+        "metrics-otlp",
+        "otlp-traces",
+        "otlp-logs",
+        "allocator-mimalloc"
+      ],
+      "resolved_features": [
+        "allocator-mimalloc",
+        "default",
+        "metrics",
+        "metrics-otlp",
+        "otel-logs",
+        "otel-traces",
+        "otlp-logs",
+        "otlp-traces",
+        "storage-rocksdb"
+      ]
+    },
+    "proxy": {
+      "package": "rocketmq-proxy",
+      "manifest": "rocketmq-proxy/Cargo.toml",
+      "binary": "rocketmq-proxy-rust",
+      "docker_target": "proxy",
+      "features": [
+        "otlp-metrics",
+        "otlp-traces",
+        "otlp-logs",
+        "allocator-mimalloc"
+      ],
+      "resolved_features": [
+        "allocator-mimalloc",
+        "cluster-mode",
+        "default",
+        "local-mode",
+        "observability",
+        "otel-logs",
+        "otel-traces",
+        "otlp-logs",
+        "otlp-metrics",
+        "otlp-traces"
+      ]
+    },
+    "mcp": {
+      "package": "rocketmq-mcp",
+      "manifest": "rocketmq-ai/rocketmq-mcp/Cargo.toml",
+      "binary": "rocketmq-mcp",
+      "docker_target": "mcp",
+      "features": [
+        "streamable-http",
+        "otlp"
+      ],
+      "resolved_features": [
+        "auth",
+        "default",
+        "diagnose",
+        "observability",
+        "otlp",
+        "query",
+        "read-only",
+        "stdio",
+        "streamable-http"
+      ]
+    }
+  }
+}

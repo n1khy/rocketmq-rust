@@ -1,0 +1,221 @@
+name: RocketMQ AI SRE CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "rocketmq-ai/rocketmq-sre/**"
+      - "rocketmq-auth/**"
+      - "rocketmq-runtime/**"
+      - "rocketmq-observability/**"
+      - "rocketmq-client/**"
+      - "rocketmq-error/**"
+      - "rocketmq-macros/**"
+      - "rocketmq-model/**"
+      - "rocketmq-protocol/**"
+      - "rocketmq-security-api/**"
+      - "rocketmq-transport/**"
+      - "rocketmq-tools/rocketmq-admin/rocketmq-admin-core/**"
+      - "rocketmq-tools/rocketmq-admin/rocketmq-admin-tui/src/commands/catalog.rs"
+      - "rocketmq-ai/rocketmq-mcp/**"
+      - "rocketmq-ai/rocketmq-mcp-query/**"
+      - "scripts/generate_sre_capability_catalog.py"
+      - "scripts/standalone_workspace_trigger_guard.py"
+      - "scripts/generate_telemetry_semantic_registry.py"
+      - "scripts/telemetry_semantic_guard.py"
+      - "scripts/telemetry-semantic-registry.json"
+      - "scripts/tests/test_standalone_workspace_trigger_guard.py"
+      - "scripts/tests/test_telemetry_semantic_guard.py"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rocketmq-sre-ci.yml"
+      - '!**/AGENTS.md'
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "rocketmq-ai/rocketmq-sre/**"
+      - "rocketmq-auth/**"
+      - "rocketmq-runtime/**"
+      - "rocketmq-observability/**"
+      - "rocketmq-client/**"
+      - "rocketmq-error/**"
+      - "rocketmq-macros/**"
+      - "rocketmq-model/**"
+      - "rocketmq-protocol/**"
+      - "rocketmq-security-api/**"
+      - "rocketmq-transport/**"
+      - "rocketmq-tools/rocketmq-admin/rocketmq-admin-core/**"
+      - "rocketmq-tools/rocketmq-admin/rocketmq-admin-tui/src/commands/catalog.rs"
+      - "rocketmq-ai/rocketmq-mcp/**"
+      - "rocketmq-ai/rocketmq-mcp-query/**"
+      - "scripts/generate_sre_capability_catalog.py"
+      - "scripts/standalone_workspace_trigger_guard.py"
+      - "scripts/generate_telemetry_semantic_registry.py"
+      - "scripts/telemetry_semantic_guard.py"
+      - "scripts/telemetry-semantic-registry.json"
+      - "scripts/tests/test_standalone_workspace_trigger_guard.py"
+      - "scripts/tests/test_telemetry_semantic_guard.py"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rocketmq-sre-ci.yml"
+      - '!**/AGENTS.md'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: full
+  CI: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust workspace
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rocketmq_sre
+          POSTGRES_PASSWORD: rocketmq_sre
+          POSTGRES_DB: rocketmq_sre
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --health-cmd "pg_isready -U rocketmq_sre"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://rocketmq_sre:rocketmq_sre@127.0.0.1:5432/rocketmq_sre
+      ROCKETMQ_SRE_TEST_DATABASE_URL: postgres://rocketmq_sre:rocketmq_sre@127.0.0.1:5432/rocketmq_sre
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check capability catalog
+        run: python scripts/generate_sre_capability_catalog.py --check
+
+      - name: Validate Phase 01 Kind read-only E2E contract
+        shell: pwsh
+        run: ./rocketmq-ai/rocketmq-sre/scripts/phase01-kind-smoke.ps1 -ValidateOnly
+
+      - name: Set up Rust 1.95
+        uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rocketmq-ai/rocketmq-sre -> target
+
+      - name: Check Rust 2024 source layout
+        run: python rocketmq-ai/rocketmq-sre/scripts/check_source_layout.py
+
+      - name: Check Executor and Agent dependency boundary
+        run: python rocketmq-ai/rocketmq-sre/scripts/check_execution_dependency_boundary.py
+
+      - name: Check execution and recovery qualification catalog
+        run: python rocketmq-ai/rocketmq-sre/scripts/check_execution_recovery_qualification.py
+
+      - name: Check formatting
+        run: |
+          cargo fmt --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml \
+            -p rocketmq-sre-contracts \
+            -p rocketmq-sre-core \
+            -p rocketmq-sre-model-gateway \
+            -p rocketmq-sre-control-plane \
+            -p rocketmq-sre-connector \
+            -p rocketmq-sre-executor \
+            -p rocketmq-sre-execution-agent \
+            -p rocketmq-sre-probe \
+            -p rocketmq-sre-eval \
+            -p rocketmq-sre-client \
+            -p rocketmq-sre-cli \
+            -- --check
+
+      - name: Test
+        run: cargo test --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked --workspace --all-features
+
+      - name: Test PostgreSQL repositories
+        # Live S3 and model-provider qualifications require separately injected credentials.
+        env:
+          ROCKETMQ_SRE_OBJECT_STORE_LOCAL_PATH: ${{ runner.temp }}/rocketmq-sre-evidence
+        run: |
+          ROCKETMQ_SRE_TEST_NOTIFICATION_SECRET="$(openssl rand -hex 32)"
+          export ROCKETMQ_SRE_TEST_NOTIFICATION_SECRET
+          cargo test --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked \
+            -p rocketmq-sre-control-plane -- --ignored \
+            --skip evidence::blob::tests::s3_compatible_https_live_round_trip_uses_external_secret_references \
+            --skip models::service::live_deepseek::deepseek_answers_one_evidence_cited_conversational_metric_query \
+            --skip models::service::live_deepseek::deepseek_responses_produces_persisted_read_only_sre_diagnosis \
+            --skip models::service::live_provider_failover::transient_primary_falls_back_to_live_deepseek_and_failures_remain_rules_only
+
+      - name: Test fenced execution recovery
+        run: |
+          cargo test --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked \
+            -p rocketmq-sre-executor --test postgres_recovery \
+            -- --ignored --test-threads=1
+          cargo test --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked \
+            -p rocketmq-sre-executor --test fencing_interleavings \
+            -- --ignored --test-threads=1
+
+      - name: Test and validate Compose and Kind deployment contracts
+        shell: pwsh
+        run: ./rocketmq-ai/rocketmq-sre/scripts/test-mtls-deployment-fixture-lifecycle.ps1
+
+      - name: Clippy
+        run: cargo clippy --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked --workspace --all-targets --all-features -- -D warnings
+
+      - name: Rustdoc
+        if: github.event_name != 'pull_request'
+        run: cargo doc --manifest-path rocketmq-ai/rocketmq-sre/Cargo.toml --locked --workspace --no-deps
+
+      - name: Test standalone workspace consumer triggers
+        run: python -m unittest scripts.tests.test_standalone_workspace_trigger_guard -v
+
+      - name: Check telemetry semantic registry
+        run: |
+          python scripts/telemetry_semantic_guard.py
+          python -m unittest scripts.tests.test_telemetry_semantic_guard -v
+
+
+  ui:
+    name: Read-only UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rocketmq-ai/rocketmq-sre/ui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: rocketmq-ai/rocketmq-sre/ui/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Check OpenAPI client drift
+        run: npm run check:api
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test -- --run
+
+      - name: Production build
+        run: npm run build

@@ -1,0 +1,80 @@
+# Cargo build artifacts
+target/
+**/target/
+target-*/
+**/target-*/
+.codex-target/
+**/.codex-target/
+
+# Node and website build artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+.docusaurus/
+**/.docusaurus/
+.cache/
+**/.cache/
+.npm/
+**/.npm/
+.pnpm-store/
+**/.pnpm-store/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+CHANGELOG.md
+LICENSE
+docs/
+
+# Cargo parses explicit [[test]] targets in workspace manifests during production builds,
+# so their source files must remain in the build context.
+# Cargo.lock
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.travis.yml
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Development artifacts
+*.pid
+*.seed
+*.pid.lock
+rocketmq-ai/rocketmq-sre/deploy/dev/fixtures/*.pem
+rocketmq-dashboard/rocketmq-dashboard-tauri/deploy/dev/tls/certs/
+
+# Rust specific
+**/*.rs.bk
+# Cargo.lock
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+docker/

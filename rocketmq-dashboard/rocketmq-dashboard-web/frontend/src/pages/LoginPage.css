@@ -1,0 +1,146 @@
+.login-shell {
+  display: grid;
+  min-height: 100vh;
+  grid-template-rows: auto 1fr auto;
+  padding: 32px;
+  background: var(--background);
+  isolation: isolate;
+}
+
+/* Session checks render a lone state block; keep it in the middle row. */
+.login-shell > .state-block {
+  grid-row: 2;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--foreground);
+}
+
+.login-brand-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--icon-on-primary);
+}
+
+.login-brand strong,
+.login-brand span {
+  display: block;
+}
+
+.login-brand strong {
+  font: var(--text-page-title);
+  letter-spacing: var(--tracking-title);
+}
+
+.login-brand span,
+.login-footer {
+  color: var(--muted-foreground);
+  font: var(--text-small);
+}
+
+.login-content {
+  display: grid;
+  width: min(480px, 100%);
+  align-self: center;
+  justify-self: center;
+  gap: 16px;
+}
+
+.login-session-note,
+.login-session-notice {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+  color: var(--foreground);
+  font: var(--text-small);
+}
+
+.login-session-note svg {
+  flex: none;
+  color: var(--info);
+}
+
+.login-session-notice {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+
+.login-card .ui-card-header {
+  gap: 6px;
+  padding: 32px 32px 0;
+}
+
+.login-card .ui-card-title {
+  font: var(--text-hero);
+  letter-spacing: var(--tracking-display);
+}
+
+.login-card .ui-card-description {
+  font: var(--text-body);
+}
+
+.login-card .ui-card-content {
+  padding: 24px 32px 32px;
+}
+
+.login-form {
+  display: grid;
+  gap: 20px;
+}
+
+.login-field {
+  display: grid;
+  gap: 8px;
+}
+
+.login-field .ui-input,
+.login-submit {
+  min-height: 44px;
+}
+
+.login-submit {
+  width: 100%;
+}
+
+.login-form .state-block {
+  min-height: 0;
+  margin: 0;
+  padding: 12px;
+}
+
+.login-footer {
+  justify-self: center;
+  margin: 20px 0 0;
+}
+
+@media (max-width: 640px) {
+  .login-shell {
+    padding: 20px;
+  }
+
+  .login-card .ui-card-header,
+  .login-card .ui-card-content {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
+.login-shell > .language-select {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+}

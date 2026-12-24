@@ -1,0 +1,2316 @@
+---
+# Source: rocketmq-rust/templates/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rocketmq
+  labels:
+    app.kubernetes.io/part-of: rocketmq-rust
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-default-deny
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/part-of: rocketmq-rust
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: rocketmq-rust
+  policyTypes: [Ingress, Egress]
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-dns-egress
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: rocketmq-rust
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-otel-egress
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: rocketmq-rust
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/observability: "true"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - {protocol: TCP, port: 4317}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-controller
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      rocketmqrust.com/service: controller
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: controller
+      ports:
+        - {protocol: TCP, port: 60110}
+    - from:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/client-access: "true"
+      ports:
+        - {protocol: TCP, port: 60109}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: controller
+      ports:
+        - {protocol: TCP, port: 60110}
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+      ports:
+        - {protocol: TCP, port: 10911}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-broker
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      rocketmqrust.com/service: broker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+      ports:
+        - {protocol: TCP, port: 10912}
+    - from:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: controller
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: proxy
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: mcp
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/client-access: "true"
+      ports:
+        - {protocol: TCP, port: 10911}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+      ports:
+        - {protocol: TCP, port: 10912}
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: namesrv
+      ports:
+        - {protocol: TCP, port: 9876}
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: controller
+      ports:
+        - {protocol: TCP, port: 60109}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-namesrv
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      rocketmqrust.com/service: namesrv
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: proxy
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: mcp
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/client-access: "true"
+      ports:
+        - {protocol: TCP, port: 9876}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-proxy
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      rocketmqrust.com/service: proxy
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/client-access: "true"
+      ports:
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8081}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: namesrv
+      ports:
+        - {protocol: TCP, port: 9876}
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+      ports:
+        - {protocol: TCP, port: 10911}
+---
+# Source: rocketmq-rust/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rocketmq-mcp
+  namespace: rocketmq
+spec:
+  podSelector:
+    matchLabels:
+      rocketmqrust.com/service: mcp
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              rocketmqrust.com/client-access: "true"
+      ports:
+        - {protocol: TCP, port: 8089}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: namesrv
+      ports:
+        - {protocol: TCP, port: 9876}
+    - to:
+        - podSelector:
+            matchLabels:
+              rocketmqrust.com/service: broker
+      ports:
+        - {protocol: TCP, port: 10911}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - {protocol: TCP, port: 443}
+
+---
+# Source: rocketmq-rust/templates/pdbs.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rocketmq-broker
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: broker
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-broker
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: broker
+---
+# Source: rocketmq-rust/templates/pdbs.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rocketmq-controller
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-controller
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: controller
+---
+# Source: rocketmq-rust/templates/pdbs.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rocketmq-mcp
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: mcp
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-mcp
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: mcp
+---
+# Source: rocketmq-rust/templates/pdbs.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rocketmq-namesrv
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-namesrv
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: namesrv
+---
+# Source: rocketmq-rust/templates/pdbs.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rocketmq-proxy
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-proxy
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: proxy
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-proxy
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: proxy
+---
+# Source: rocketmq-rust/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rocketmq-runtime
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/part-of: rocketmq-rust
+    rocketmqrust.com/architecture-milestone: P0-04
+automountServiceAccountToken: false
+
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-maintenance-policy-v1
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-maintenance
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: maintenance
+    rocketmqrust.com/architecture-milestone: P0-05
+  annotations:
+    rocketmqrust.com/maintenance-policy-version: "1"
+    rocketmqrust.com/maintenance-policy-sha256: "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+immutable: true
+data:
+  maintenance-policy.json: |
+    {
+      "schema_version": 1,
+      "policy_id": "rocketmq.production-maintenance",
+      "policy_version": 1,
+      "require_authentication": true,
+      "require_authorization": true,
+      "require_fencing_token": true,
+      "max_request_lifetime_millis": 300000,
+      "resource_budget": {
+        "max_checkpoint_bytes": 68719476736,
+        "max_store_members": 64,
+        "max_concurrent_operations": 1
+      },
+      "principal_bindings": [
+        {
+          "principal": "rocketmq-administrator",
+          "roles": [
+            "administrator"
+          ]
+        },
+        {
+          "principal": "rocketmq-release-operator",
+          "roles": [
+            "release_operator"
+          ]
+        }
+      ],
+      "role_grants": [
+        {
+          "role": "release_operator",
+          "capabilities": ["release_checkpoint"]
+        }
+      ]
+    }
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-broker-config
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: broker
+    rocketmqrust.com/architecture-milestone: P0-05
+data:
+  rocketmq-broker-0.toml: |-
+    [broker]
+    listenPort = 10911
+    brokerIp1 = "rocketmq-broker-0.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    brokerIp2 = "rocketmq-broker-0.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    storePathRootDir = "/var/lib/rocketmq/store"
+    namesrvAddr = "rocketmq-namesrv-discovery.rocketmq.svc.cluster.local:9876"
+    autoCreateTopicEnable = false
+    enableControllerMode = true
+    controllerAddr = "10.96.0.201:60109;10.96.0.202:60109;10.96.0.203:60109"
+    authConfigPath = "/var/lib/rocketmq/auth"
+    aclFile = "/var/run/secrets/rocketmq/broker-acl.yml"
+    aclFileWatchEnabled = true
+    authenticationEnabled = true
+    authorizationEnabled = true
+    signatureAlgorithm = "HmacSHA256"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/checkpoints"
+
+    [broker.brokerIdentity]
+    brokerName = "rocketmq-broker"
+    brokerClusterName = "RocketmqRust"
+    brokerId = 0
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+
+    [store]
+    haListenAddress = "0.0.0.0"
+    haListenPort = 10912
+    storePathRootDir = "/var/lib/rocketmq/store"
+    storePathBrokerIdentity = "/var/lib/rocketmq/store/brokerIdentity.json"
+    flushDiskType = "SYNC_FLUSH"
+    totalReplicas = 3
+    inSyncReplicas = 3
+    minInSyncReplicas = 2
+    allAckInSyncStateSet = true
+    enableAutoInSyncReplicas = false
+    slaveTimeout = 3000
+    haMaxTimeSlaveNotCatchup = 15000
+  rocketmq-broker-1.toml: |-
+    [broker]
+    listenPort = 10911
+    brokerIp1 = "rocketmq-broker-1.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    brokerIp2 = "rocketmq-broker-1.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    storePathRootDir = "/var/lib/rocketmq/store"
+    namesrvAddr = "rocketmq-namesrv-discovery.rocketmq.svc.cluster.local:9876"
+    autoCreateTopicEnable = false
+    enableControllerMode = true
+    controllerAddr = "10.96.0.201:60109;10.96.0.202:60109;10.96.0.203:60109"
+    authConfigPath = "/var/lib/rocketmq/auth"
+    aclFile = "/var/run/secrets/rocketmq/broker-acl.yml"
+    aclFileWatchEnabled = true
+    authenticationEnabled = true
+    authorizationEnabled = true
+    signatureAlgorithm = "HmacSHA256"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/checkpoints"
+
+    [broker.brokerIdentity]
+    brokerName = "rocketmq-broker"
+    brokerClusterName = "RocketmqRust"
+    brokerId = 0
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+
+    [store]
+    haListenAddress = "0.0.0.0"
+    haListenPort = 10912
+    storePathRootDir = "/var/lib/rocketmq/store"
+    storePathBrokerIdentity = "/var/lib/rocketmq/store/brokerIdentity.json"
+    flushDiskType = "SYNC_FLUSH"
+    totalReplicas = 3
+    inSyncReplicas = 3
+    minInSyncReplicas = 2
+    allAckInSyncStateSet = true
+    enableAutoInSyncReplicas = false
+    slaveTimeout = 3000
+    haMaxTimeSlaveNotCatchup = 15000
+  rocketmq-broker-2.toml: |-
+    [broker]
+    listenPort = 10911
+    brokerIp1 = "rocketmq-broker-2.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    brokerIp2 = "rocketmq-broker-2.rocketmq-broker-headless.rocketmq.svc.cluster.local"
+    storePathRootDir = "/var/lib/rocketmq/store"
+    namesrvAddr = "rocketmq-namesrv-discovery.rocketmq.svc.cluster.local:9876"
+    autoCreateTopicEnable = false
+    enableControllerMode = true
+    controllerAddr = "10.96.0.201:60109;10.96.0.202:60109;10.96.0.203:60109"
+    authConfigPath = "/var/lib/rocketmq/auth"
+    aclFile = "/var/run/secrets/rocketmq/broker-acl.yml"
+    aclFileWatchEnabled = true
+    authenticationEnabled = true
+    authorizationEnabled = true
+    signatureAlgorithm = "HmacSHA256"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/checkpoints"
+
+    [broker.brokerIdentity]
+    brokerName = "rocketmq-broker"
+    brokerClusterName = "RocketmqRust"
+    brokerId = 0
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+
+    [store]
+    haListenAddress = "0.0.0.0"
+    haListenPort = 10912
+    storePathRootDir = "/var/lib/rocketmq/store"
+    storePathBrokerIdentity = "/var/lib/rocketmq/store/brokerIdentity.json"
+    flushDiskType = "SYNC_FLUSH"
+    totalReplicas = 3
+    inSyncReplicas = 3
+    minInSyncReplicas = 2
+    allAckInSyncStateSet = true
+    enableAutoInSyncReplicas = false
+    slaveTimeout = 3000
+    haMaxTimeSlaveNotCatchup = 15000
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-namesrv-config
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+data:
+  namesrv.toml: |-
+    rocketmqHome = "/var/lib/rocketmq/namesrv"
+    kvConfigPath = "/var/lib/rocketmq/namesrv/kvConfig.json"
+    configStorePath = "/var/lib/rocketmq/namesrv/namesrv.properties"
+    needWaitForService = false
+    listenPort = 9876
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-controller-config
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+data:
+  rocketmq-controller-0.toml: |-
+    rocketmqHome = "/var/lib/rocketmq/controller"
+    configStorePath = "/var/lib/rocketmq/controller/controller.properties"
+    controllerType = "Raft"
+    scanNotActiveBrokerInterval = 5000
+    controllerThreadPoolNums = 16
+    controllerRequestThreadPoolQueueCapacity = 50000
+    mappedFileSize = 1048576
+    controllerStorePath = "/var/lib/rocketmq/controller"
+    electMasterMaxRetryCount = 3
+    enableElectUncleanMaster = false
+    isProcessReadEvent = false
+    notifyBrokerRoleChanged = true
+    scanInactiveMasterInterval = 5000
+    raftScanWaitTimeoutMs = 1000
+    configBlackList = "configBlackList;configStorePath;maintenanceCheckpointRoot"
+    nodeId = 1
+    listenAddr = "0.0.0.0:60109"
+    electionTimeoutMs = 5000
+    heartbeatIntervalMs = 300
+    snapshotLogsSinceLast = 5000
+    snapshotMaxLogEntriesToKeep = 1000
+    storagePath = "/var/lib/rocketmq/controller/node-1"
+    storageEngineType = "RocksDB"
+    enableElectUncleanMasterLocal = false
+    authenticationEnabled = true
+    authorizationEnabled = true
+    authConfigPath = "/var/lib/rocketmq/controller/auth/node-1"
+    aclFile = "/var/run/secrets/rocketmq/controller-acl.yml"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/controller/checkpoints/node-1"
+
+    [[raftPeers]]
+    id = 1
+    addr = "10.96.0.201:60110"
+
+    [[controllerPeers]]
+    id = 1
+    addr = "10.96.0.201:60109"
+
+    [[raftPeers]]
+    id = 2
+    addr = "10.96.0.202:60110"
+
+    [[controllerPeers]]
+    id = 2
+    addr = "10.96.0.202:60109"
+
+    [[raftPeers]]
+    id = 3
+    addr = "10.96.0.203:60110"
+
+    [[controllerPeers]]
+    id = 3
+    addr = "10.96.0.203:60109"
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+  rocketmq-controller-1.toml: |-
+    rocketmqHome = "/var/lib/rocketmq/controller"
+    configStorePath = "/var/lib/rocketmq/controller/controller.properties"
+    controllerType = "Raft"
+    scanNotActiveBrokerInterval = 5000
+    controllerThreadPoolNums = 16
+    controllerRequestThreadPoolQueueCapacity = 50000
+    mappedFileSize = 1048576
+    controllerStorePath = "/var/lib/rocketmq/controller"
+    electMasterMaxRetryCount = 3
+    enableElectUncleanMaster = false
+    isProcessReadEvent = false
+    notifyBrokerRoleChanged = true
+    scanInactiveMasterInterval = 5000
+    raftScanWaitTimeoutMs = 1000
+    configBlackList = "configBlackList;configStorePath;maintenanceCheckpointRoot"
+    nodeId = 2
+    listenAddr = "0.0.0.0:60109"
+    electionTimeoutMs = 5000
+    heartbeatIntervalMs = 300
+    snapshotLogsSinceLast = 5000
+    snapshotMaxLogEntriesToKeep = 1000
+    storagePath = "/var/lib/rocketmq/controller/node-2"
+    storageEngineType = "RocksDB"
+    enableElectUncleanMasterLocal = false
+    authenticationEnabled = true
+    authorizationEnabled = true
+    authConfigPath = "/var/lib/rocketmq/controller/auth/node-2"
+    aclFile = "/var/run/secrets/rocketmq/controller-acl.yml"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/controller/checkpoints/node-2"
+
+    [[raftPeers]]
+    id = 1
+    addr = "10.96.0.201:60110"
+
+    [[controllerPeers]]
+    id = 1
+    addr = "10.96.0.201:60109"
+
+    [[raftPeers]]
+    id = 2
+    addr = "10.96.0.202:60110"
+
+    [[controllerPeers]]
+    id = 2
+    addr = "10.96.0.202:60109"
+
+    [[raftPeers]]
+    id = 3
+    addr = "10.96.0.203:60110"
+
+    [[controllerPeers]]
+    id = 3
+    addr = "10.96.0.203:60109"
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+  rocketmq-controller-2.toml: |-
+    rocketmqHome = "/var/lib/rocketmq/controller"
+    configStorePath = "/var/lib/rocketmq/controller/controller.properties"
+    controllerType = "Raft"
+    scanNotActiveBrokerInterval = 5000
+    controllerThreadPoolNums = 16
+    controllerRequestThreadPoolQueueCapacity = 50000
+    mappedFileSize = 1048576
+    controllerStorePath = "/var/lib/rocketmq/controller"
+    electMasterMaxRetryCount = 3
+    enableElectUncleanMaster = false
+    isProcessReadEvent = false
+    notifyBrokerRoleChanged = true
+    scanInactiveMasterInterval = 5000
+    raftScanWaitTimeoutMs = 1000
+    configBlackList = "configBlackList;configStorePath;maintenanceCheckpointRoot"
+    nodeId = 3
+    listenAddr = "0.0.0.0:60109"
+    electionTimeoutMs = 5000
+    heartbeatIntervalMs = 300
+    snapshotLogsSinceLast = 5000
+    snapshotMaxLogEntriesToKeep = 1000
+    storagePath = "/var/lib/rocketmq/controller/node-3"
+    storageEngineType = "RocksDB"
+    enableElectUncleanMasterLocal = false
+    authenticationEnabled = true
+    authorizationEnabled = true
+    authConfigPath = "/var/lib/rocketmq/controller/auth/node-3"
+    aclFile = "/var/run/secrets/rocketmq/controller-acl.yml"
+    maintenanceEnabled = true
+    maintenancePolicyPath = "/etc/rocketmq/auth/maintenance-policy.json"
+    maintenancePolicyVersion = 1
+    maintenancePolicySha256 = "951aca122bb23b78e29235aaf05b2dffe9422bf97636ce6ac04fddab969ba0ee"
+    maintenanceCheckpointRoot = "/var/lib/rocketmq/controller/checkpoints/node-3"
+
+    [[raftPeers]]
+    id = 1
+    addr = "10.96.0.201:60110"
+
+    [[controllerPeers]]
+    id = 1
+    addr = "10.96.0.201:60109"
+
+    [[raftPeers]]
+    id = 2
+    addr = "10.96.0.202:60110"
+
+    [[controllerPeers]]
+    id = 2
+    addr = "10.96.0.202:60109"
+
+    [[raftPeers]]
+    id = 3
+    addr = "10.96.0.203:60110"
+
+    [[controllerPeers]]
+    id = 3
+    addr = "10.96.0.203:60109"
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-proxy-config
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-proxy
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: proxy
+    rocketmqrust.com/architecture-milestone: P0-05
+data:
+  proxy.toml: |-
+    mode = "cluster"
+    enableAclRpcHookForClusterMode = true
+
+    [grpc]
+    listenAddr = "0.0.0.0:8081"
+
+    [remoting]
+    enabled = true
+    listenAddr = "0.0.0.0:8080"
+
+    [cluster]
+    namesrvAddr = "rocketmq-namesrv-discovery.rocketmq.svc.cluster.local:9876"
+
+    [auth]
+    clusterName = "RocketmqRust"
+    authenticationEnabled = true
+    authorizationEnabled = true
+    authConfigPath = "/var/lib/rocketmq/proxy/auth"
+    aclFile = "/var/run/secrets/rocketmq/proxy-acl.yml"
+    aclFileWatchEnabled = true
+    signatureAlgorithm = "HmacSHA256"
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+---
+# Source: rocketmq-rust/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rocketmq-mcp-config
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: mcp
+    rocketmqrust.com/architecture-milestone: P0-05
+data:
+  mcp.toml: |-
+    [server]
+    name = "rocketmq-mcp"
+    version = "1.0.0"
+    transport = "streamable-http"
+    log_level = "info"
+
+    [server.stdio]
+    log_to_stderr = true
+
+    [server.http]
+    bind = "0.0.0.0:8089"
+    endpoint = "/mcp"
+    public_base_url = "https://mcp.example.invalid"
+    validate_origin = true
+    allowed_origins = ["https://mcp.example.invalid"]
+
+    [server.http.tls]
+    cert_path = "/var/run/secrets/rocketmq/tls.crt"
+    key_path = "/var/run/secrets/rocketmq/tls.key"
+
+    [server.http.auth]
+    mode = "oauth-jwt"
+    development_token_env = "ROCKETMQ_MCP_HTTP_TOKEN_DISABLED"
+    issuer = "https://issuer.example.invalid"
+    audience = "rocketmq-mcp"
+    required_scopes = ["rocketmq:read"]
+    jwt_algorithm = "rs256"
+    jwt_key_env = ""
+    jwks_url = "https://issuer.example.invalid/.well-known/jwks.json"
+    jwks_refresh_seconds = 300
+    jwks_max_stale_seconds = 900
+    protected_resource_metadata_path = "/.well-known/oauth-protected-resource"
+
+    [[clusters]]
+    name = "rocketmq-rust"
+    namesrv_addr = "rocketmq-namesrv-discovery.rocketmq.svc.cluster.local:9876"
+    default = true
+
+    [security]
+    profile = "diagnose"
+    allow_change_planning = false
+    sanitize_output = true
+    rate_limit_per_minute = 60
+    permissions_file = "/etc/rocketmq/permissions.toml"
+    max_concurrent_requests_per_cluster = 8
+
+    [audit]
+    enabled = true
+    sink = "file"
+    path = "/var/lib/rocketmq/mcp/audit/rocketmq-mcp-audit.log"
+    queue_capacity = 1024
+    max_record_bytes = 16384
+    queue_max_bytes = 1048576
+
+    [cache]
+    enabled = true
+    max_entries = 256
+    cluster_overview_ttl_ms = 3000
+    topic_list_ttl_ms = 5000
+    broker_metrics_ttl_ms = 2000
+    consumer_lag_ttl_ms = 1000
+
+    [diagnosis]
+    consumer_lag_policy_profile = "production-default"
+    consumer_lag_threshold = 1000
+
+    [observability]
+    [observability.metrics]
+    exporter = "disable"
+    [observability.traces]
+    exporter = "disable"
+    [observability.logs]
+    exporter = "disable"
+    [observability.otlp]
+    endpoint = "http://otel-collector.observability.svc.cluster.local:4317"
+    protocol = "grpc"
+    [observability.prometheus]
+    host = "0.0.0.0"
+    port = 5557
+    path = "/metrics"
+  permissions.toml: |-
+    [roles.read_only]
+    allowed_clusters = ["*"]
+    allow_tools = [
+      "rocketmq_get_cluster_overview",
+      "rocketmq_list_topics",
+      "rocketmq_describe_topic",
+      "rocketmq_get_topic_route",
+      "rocketmq_list_consumer_groups",
+      "rocketmq_get_consumer_lag",
+      "rocketmq_describe_broker"
+    ]
+    deny_tools = ["*"]
+
+    [roles.diagnose]
+    include = ["read_only"]
+    allowed_clusters = ["*"]
+    allow_tools = [
+      "rocketmq_diagnose_consumer_lag"
+    ]
+
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rocketmq-mcp-audit
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: mcp
+    rocketmqrust.com/architecture-milestone: P0-05
+  annotations:
+    helm.sh/resource-policy: keep
+    rocketmqrust.com/persisted-format: mcp-audit-v1
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: "rocketmq-retain"
+  resources:
+    requests:
+      storage: 10Gi
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-broker-headless
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: broker
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: broker
+  ports:
+    - name: tcp-10911
+      port: 10911
+      targetPort: 10911
+      protocol: TCP
+    - name: tcp-10912
+      port: 10912
+      targetPort: 10912
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-broker
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: broker
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: broker
+  ports:
+    - name: tcp-10911
+      port: 10911
+      targetPort: 10911
+      protocol: TCP
+    - name: tcp-10912
+      port: 10912
+      targetPort: 10912
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-controller-headless
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: controller
+  ports:
+    - name: tcp-60109
+      port: 60109
+      targetPort: 60109
+      protocol: TCP
+    - name: tcp-60110
+      port: 60110
+      targetPort: 60110
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-controller
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: controller
+  ports:
+    - name: tcp-60109
+      port: 60109
+      targetPort: 60109
+      protocol: TCP
+    - name: tcp-60110
+      port: 60110
+      targetPort: 60110
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-namesrv-headless
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: namesrv
+  ports:
+    - name: tcp-9876
+      port: 9876
+      targetPort: 9876
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-namesrv
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: namesrv
+  ports:
+    - name: tcp-9876
+      port: 9876
+      targetPort: 9876
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-namesrv-discovery
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: namesrv
+  ports:
+    - name: remoting
+      port: 9876
+      targetPort: 9876
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-controller-0
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+    rocketmqrust.com/controller-ordinal: "0"
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.0.201
+  publishNotReadyAddresses: true
+  selector:
+    statefulset.kubernetes.io/pod-name: rocketmq-controller-0
+  ports:
+    - {name: remoting, port: 60109, targetPort: 60109, protocol: TCP}
+    - {name: raft, port: 60110, targetPort: 60110, protocol: TCP}
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-controller-1
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+    rocketmqrust.com/controller-ordinal: "1"
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.0.202
+  publishNotReadyAddresses: true
+  selector:
+    statefulset.kubernetes.io/pod-name: rocketmq-controller-1
+  ports:
+    - {name: remoting, port: 60109, targetPort: 60109, protocol: TCP}
+    - {name: raft, port: 60110, targetPort: 60110, protocol: TCP}
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-controller-2
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+    rocketmqrust.com/controller-ordinal: "2"
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.0.203
+  publishNotReadyAddresses: true
+  selector:
+    statefulset.kubernetes.io/pod-name: rocketmq-controller-2
+  ports:
+    - {name: remoting, port: 60109, targetPort: 60109, protocol: TCP}
+    - {name: raft, port: 60110, targetPort: 60110, protocol: TCP}
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-mcp
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: mcp
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: mcp
+  ports:
+    - name: tcp-8089
+      port: 8089
+      targetPort: 8089
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rocketmq-proxy
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-proxy
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: proxy
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rocketmq-proxy
+    app.kubernetes.io/instance: rocketmq
+    rocketmqrust.com/service: proxy
+  ports:
+    - name: tcp-8080
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+    - name: tcp-8081
+      port: 8081
+      targetPort: 8081
+      protocol: TCP
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rocketmq-proxy
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-proxy
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: proxy
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-proxy
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: proxy
+  template:
+    metadata:
+      annotations:
+        rocketmqrust.com/release-commit: "1111111111111111111111111111111111111111"
+        rocketmqrust.com/release-nonce: "local-validation"
+        rocketmqrust.com/release-config-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        rocketmqrust.com/release-secret-version: "local-reference-1"
+        rocketmqrust.com/storage-generation: "1"
+      labels:
+        app.kubernetes.io/name: rocketmq-proxy
+        app.kubernetes.io/instance: rocketmq
+        app.kubernetes.io/part-of: rocketmq-rust
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/version: "0.1.0"
+        rocketmqrust.com/service: proxy
+        rocketmqrust.com/architecture-milestone: P0-05
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: rocketmq-proxy
+                  app.kubernetes.io/instance: rocketmq
+                  rocketmqrust.com/service: proxy
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rocketmq-proxy
+              app.kubernetes.io/instance: rocketmq
+              rocketmqrust.com/service: proxy
+      containers:
+        - name: proxy
+          image: "rocketmq-rust/proxy:local"
+          imagePullPolicy: Never
+          args: ["--config", "/etc/rocketmq/proxy.toml"]
+          env:
+            - {name: ROCKETMQ_HEALTH_BIND_ADDR, value: "0.0.0.0:8088"}
+            - {name: ROCKETMQ_HEALTH_DRAIN_METHODS, value: "GET,POST"}
+            - {name: ROCKETMQ_SHUTDOWN_TIMEOUT_SECONDS, value: "45"}
+            - {name: ROCKETMQ_LIVENESS_STALE_SECONDS, value: "30"}
+            - {name: ROCKETMQ_SECURITY_PROFILE, value: "secure-enforced"}
+            - {name: ROCKETMQ_SECURITY_TRUST_ANCHOR, value: "/var/run/secrets/rocketmq/ca.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_CERT, value: "/var/run/secrets/rocketmq/tls.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_KEY, value: "/var/run/secrets/rocketmq/tls.key"}
+            - {name: ROCKETMQ_SECURITY_SECRET_PROVIDER, value: "mounted-files"}
+            - {name: ROCKETMQ_SECURITY_ADMIN_IDENTITY, value: "/var/run/secrets/rocketmq/admin.identity"}
+            - {name: ROCKETMQ_SECURITY_REQUEST_POLICY, value: "/var/run/secrets/rocketmq/request-policy.json"}
+            - {name: ROCKETMQ_RELEASE_COMMIT, value: "1111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_NONCE, value: "local-validation"}
+            - {name: ROCKETMQ_RELEASE_CONFIG_DIGEST, value: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_SECRET_VERSION, value: "local-reference-1"}
+            - {name: ROCKETMQ_STORAGE_GENERATION, value: "1"}
+
+
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/proxy}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-proxy}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+            - {name: remoting, containerPort: 8080, protocol: TCP}
+            - {name: grpc, containerPort: 8081, protocol: TCP}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /drainz
+                port: health
+                scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/proxy.toml, subPath: proxy.toml, readOnly: true}
+            - {name: data, mountPath: /var/lib/rocketmq/proxy}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-proxy-config
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: runtime-secrets
+          secret:
+            secretName: "rocketmq-runtime-secrets"
+            optional: false
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rocketmq-mcp
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-mcp
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: mcp
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-mcp
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: mcp
+  template:
+    metadata:
+      annotations:
+        rocketmqrust.com/release-commit: "1111111111111111111111111111111111111111"
+        rocketmqrust.com/release-nonce: "local-validation"
+        rocketmqrust.com/release-config-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        rocketmqrust.com/release-secret-version: "local-reference-1"
+        rocketmqrust.com/storage-generation: "1"
+      labels:
+        app.kubernetes.io/name: rocketmq-mcp
+        app.kubernetes.io/instance: rocketmq
+        app.kubernetes.io/part-of: rocketmq-rust
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/version: "0.1.0"
+        rocketmqrust.com/service: mcp
+        rocketmqrust.com/architecture-milestone: P0-05
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: "rocketmq-rust/mcp:local"
+          imagePullPolicy: Never
+          args: ["--config", "/etc/rocketmq/mcp.toml", "--transport", "streamable-http"]
+          env:
+            - {name: ROCKETMQ_HEALTH_BIND_ADDR, value: "0.0.0.0:8088"}
+            - {name: ROCKETMQ_HEALTH_DRAIN_METHODS, value: "GET,POST"}
+            - {name: ROCKETMQ_SHUTDOWN_TIMEOUT_SECONDS, value: "45"}
+            - {name: ROCKETMQ_LIVENESS_STALE_SECONDS, value: "30"}
+            - {name: ROCKETMQ_SECURITY_PROFILE, value: "secure-enforced"}
+            - {name: ROCKETMQ_SECURITY_TRUST_ANCHOR, value: "/var/run/secrets/rocketmq/ca.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_CERT, value: "/var/run/secrets/rocketmq/tls.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_KEY, value: "/var/run/secrets/rocketmq/tls.key"}
+            - {name: ROCKETMQ_SECURITY_SECRET_PROVIDER, value: "mounted-files"}
+            - {name: ROCKETMQ_SECURITY_ADMIN_IDENTITY, value: "/var/run/secrets/rocketmq/admin.identity"}
+            - {name: ROCKETMQ_SECURITY_REQUEST_POLICY, value: "/var/run/secrets/rocketmq/request-policy.json"}
+            - {name: ROCKETMQ_RELEASE_COMMIT, value: "1111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_NONCE, value: "local-validation"}
+            - {name: ROCKETMQ_RELEASE_CONFIG_DIGEST, value: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_SECRET_VERSION, value: "local-reference-1"}
+            - {name: ROCKETMQ_STORAGE_GENERATION, value: "1"}
+
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/mcp}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-mcp}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+            - {name: https-mcp, containerPort: 8089, protocol: TCP}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /drainz
+                port: health
+                scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/mcp.toml, subPath: mcp.toml, readOnly: true}
+            - {name: config, mountPath: /etc/rocketmq/permissions.toml, subPath: permissions.toml, readOnly: true}
+            - {name: audit, mountPath: /var/lib/rocketmq/mcp}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-mcp-config
+        - name: audit
+          persistentVolumeClaim:
+            claimName: rocketmq-mcp-audit
+        - name: runtime-secrets
+          secret:
+            secretName: "rocketmq-runtime-secrets"
+            optional: false
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-broker
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-broker
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: broker
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  serviceName: rocketmq-broker-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-broker
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: broker
+  template:
+    metadata:
+      annotations:
+        rocketmqrust.com/release-commit: "1111111111111111111111111111111111111111"
+        rocketmqrust.com/release-nonce: "local-validation"
+        rocketmqrust.com/release-config-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        rocketmqrust.com/release-secret-version: "local-reference-1"
+        rocketmqrust.com/storage-generation: "1"
+      labels:
+        app.kubernetes.io/name: rocketmq-broker
+        app.kubernetes.io/instance: rocketmq
+        app.kubernetes.io/part-of: rocketmq-rust
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/version: "0.1.0"
+        rocketmqrust.com/service: broker
+        rocketmqrust.com/architecture-milestone: P0-05
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: rocketmq-broker
+                  app.kubernetes.io/instance: rocketmq
+                  rocketmqrust.com/service: broker
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rocketmq-broker
+              app.kubernetes.io/instance: rocketmq
+              rocketmqrust.com/service: broker
+      containers:
+        - name: broker
+          image: "rocketmq-rust/broker:local"
+          imagePullPolicy: Never
+          args: ["--configFile", "/etc/rocketmq/broker.toml"]
+          env:
+            - {name: ROCKETMQ_HEALTH_BIND_ADDR, value: "0.0.0.0:8088"}
+            - {name: ROCKETMQ_HEALTH_DRAIN_METHODS, value: "GET,POST"}
+            - {name: ROCKETMQ_SHUTDOWN_TIMEOUT_SECONDS, value: "45"}
+            - {name: ROCKETMQ_LIVENESS_STALE_SECONDS, value: "30"}
+            - {name: ROCKETMQ_SECURITY_PROFILE, value: "secure-enforced"}
+            - {name: ROCKETMQ_SECURITY_TRUST_ANCHOR, value: "/var/run/secrets/rocketmq/ca.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_CERT, value: "/var/run/secrets/rocketmq/tls.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_KEY, value: "/var/run/secrets/rocketmq/tls.key"}
+            - {name: ROCKETMQ_SECURITY_SECRET_PROVIDER, value: "mounted-files"}
+            - {name: ROCKETMQ_SECURITY_ADMIN_IDENTITY, value: "/var/run/secrets/rocketmq/admin.identity"}
+            - {name: ROCKETMQ_SECURITY_REQUEST_POLICY, value: "/var/run/secrets/rocketmq/request-policy.json"}
+            - {name: ROCKETMQ_RELEASE_COMMIT, value: "1111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_NONCE, value: "local-validation"}
+            - {name: ROCKETMQ_RELEASE_CONFIG_DIGEST, value: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_SECRET_VERSION, value: "local-reference-1"}
+            - {name: ROCKETMQ_STORAGE_GENERATION, value: "1"}
+
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/broker}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-broker}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+            - {name: remoting, containerPort: 10911, protocol: TCP}
+            - {name: ha, containerPort: 10912, protocol: TCP}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /drainz
+                port: health
+                scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 4000m
+              memory: 8Gi
+            requests:
+              cpu: 1000m
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rocketmq/broker.toml
+              subPathExpr: $(POD_NAME).toml
+              readOnly: true
+            - name: maintenance-policy
+              mountPath: /etc/rocketmq/auth/maintenance-policy.json
+              subPath: maintenance-policy.json
+              readOnly: true
+            - {name: data, mountPath: /var/lib/rocketmq}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-broker-config
+        - name: maintenance-policy
+          configMap:
+            name: rocketmq-maintenance-policy-v1
+            items:
+              - key: maintenance-policy.json
+                path: maintenance-policy.json
+        - name: runtime-secrets
+          secret:
+            secretName: "rocketmq-runtime-secrets"
+            optional: false
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: rocketmq-broker
+          app.kubernetes.io/instance: rocketmq
+          app.kubernetes.io/part-of: rocketmq-rust
+          app.kubernetes.io/managed-by: Helm
+          app.kubernetes.io/version: "0.1.0"
+          rocketmqrust.com/service: broker
+          rocketmqrust.com/architecture-milestone: P0-05
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: "rocketmq-retain"
+        resources:
+          requests:
+            storage: 100Gi
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-namesrv
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-namesrv
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: namesrv
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  serviceName: rocketmq-namesrv-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-namesrv
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: namesrv
+  template:
+    metadata:
+      annotations:
+        rocketmqrust.com/release-commit: "1111111111111111111111111111111111111111"
+        rocketmqrust.com/release-nonce: "local-validation"
+        rocketmqrust.com/release-config-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        rocketmqrust.com/release-secret-version: "local-reference-1"
+        rocketmqrust.com/storage-generation: "1"
+      labels:
+        app.kubernetes.io/name: rocketmq-namesrv
+        app.kubernetes.io/instance: rocketmq
+        app.kubernetes.io/part-of: rocketmq-rust
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/version: "0.1.0"
+        rocketmqrust.com/service: namesrv
+        rocketmqrust.com/architecture-milestone: P0-05
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: rocketmq-namesrv
+                  app.kubernetes.io/instance: rocketmq
+                  rocketmqrust.com/service: namesrv
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rocketmq-namesrv
+              app.kubernetes.io/instance: rocketmq
+              rocketmqrust.com/service: namesrv
+      containers:
+        - name: namesrv
+          image: "rocketmq-rust/namesrv:local"
+          imagePullPolicy: Never
+          args: ["--configFile", "/etc/rocketmq/namesrv.toml"]
+          env:
+            - {name: ROCKETMQ_HEALTH_BIND_ADDR, value: "0.0.0.0:8088"}
+            - {name: ROCKETMQ_HEALTH_DRAIN_METHODS, value: "GET,POST"}
+            - {name: ROCKETMQ_SHUTDOWN_TIMEOUT_SECONDS, value: "45"}
+            - {name: ROCKETMQ_LIVENESS_STALE_SECONDS, value: "30"}
+            - {name: ROCKETMQ_SECURITY_PROFILE, value: "secure-enforced"}
+            - {name: ROCKETMQ_SECURITY_TRUST_ANCHOR, value: "/var/run/secrets/rocketmq/ca.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_CERT, value: "/var/run/secrets/rocketmq/tls.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_KEY, value: "/var/run/secrets/rocketmq/tls.key"}
+            - {name: ROCKETMQ_SECURITY_SECRET_PROVIDER, value: "mounted-files"}
+            - {name: ROCKETMQ_SECURITY_ADMIN_IDENTITY, value: "/var/run/secrets/rocketmq/admin.identity"}
+            - {name: ROCKETMQ_SECURITY_REQUEST_POLICY, value: "/var/run/secrets/rocketmq/request-policy.json"}
+            - {name: ROCKETMQ_RELEASE_COMMIT, value: "1111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_NONCE, value: "local-validation"}
+            - {name: ROCKETMQ_RELEASE_CONFIG_DIGEST, value: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_SECRET_VERSION, value: "local-reference-1"}
+            - {name: ROCKETMQ_STORAGE_GENERATION, value: "1"}
+
+
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/namesrv}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-namesrv}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+            - {name: remoting, containerPort: 9876, protocol: TCP}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /drainz
+                port: health
+                scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: config, mountPath: /etc/rocketmq/namesrv.toml, subPath: namesrv.toml, readOnly: true}
+            - {name: data, mountPath: /var/lib/rocketmq/namesrv}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-namesrv-config
+        - name: runtime-secrets
+          secret:
+            secretName: "rocketmq-runtime-secrets"
+            optional: false
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: rocketmq-namesrv
+          app.kubernetes.io/instance: rocketmq
+          app.kubernetes.io/part-of: rocketmq-rust
+          app.kubernetes.io/managed-by: Helm
+          app.kubernetes.io/version: "0.1.0"
+          rocketmqrust.com/service: namesrv
+          rocketmqrust.com/architecture-milestone: P0-05
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: "rocketmq-retain"
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Source: rocketmq-rust/templates/workloads.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rocketmq-controller
+  namespace: rocketmq
+  labels:
+    app.kubernetes.io/name: rocketmq-controller
+    app.kubernetes.io/instance: rocketmq
+    app.kubernetes.io/part-of: rocketmq-rust
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.1.0"
+    rocketmqrust.com/service: controller
+    rocketmqrust.com/architecture-milestone: P0-05
+spec:
+  serviceName: rocketmq-controller-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rocketmq-controller
+      app.kubernetes.io/instance: rocketmq
+      rocketmqrust.com/service: controller
+  template:
+    metadata:
+      annotations:
+        rocketmqrust.com/release-commit: "1111111111111111111111111111111111111111"
+        rocketmqrust.com/release-nonce: "local-validation"
+        rocketmqrust.com/release-config-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        rocketmqrust.com/release-secret-version: "local-reference-1"
+        rocketmqrust.com/storage-generation: "1"
+      labels:
+        app.kubernetes.io/name: rocketmq-controller
+        app.kubernetes.io/instance: rocketmq
+        app.kubernetes.io/part-of: rocketmq-rust
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/version: "0.1.0"
+        rocketmqrust.com/service: controller
+        rocketmqrust.com/architecture-milestone: P0-05
+    spec:
+      serviceAccountName: rocketmq-runtime
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: rocketmq-controller
+                  app.kubernetes.io/instance: rocketmq
+                  rocketmqrust.com/service: controller
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rocketmq-controller
+              app.kubernetes.io/instance: rocketmq
+              rocketmqrust.com/service: controller
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rocketmq-controller
+              app.kubernetes.io/instance: rocketmq
+              rocketmqrust.com/service: controller
+      containers:
+        - name: controller
+          image: "rocketmq-rust/controller:local"
+          imagePullPolicy: Never
+          args: ["--config-file", "/etc/rocketmq/controller-config/$(POD_NAME).toml"]
+          env:
+            - {name: ROCKETMQ_HEALTH_BIND_ADDR, value: "0.0.0.0:8088"}
+            - {name: ROCKETMQ_HEALTH_DRAIN_METHODS, value: "GET,POST"}
+            - {name: ROCKETMQ_SHUTDOWN_TIMEOUT_SECONDS, value: "45"}
+            - {name: ROCKETMQ_LIVENESS_STALE_SECONDS, value: "30"}
+            - {name: ROCKETMQ_SECURITY_PROFILE, value: "secure-enforced"}
+            - {name: ROCKETMQ_SECURITY_TRUST_ANCHOR, value: "/var/run/secrets/rocketmq/ca.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_CERT, value: "/var/run/secrets/rocketmq/tls.crt"}
+            - {name: ROCKETMQ_SECURITY_TLS_KEY, value: "/var/run/secrets/rocketmq/tls.key"}
+            - {name: ROCKETMQ_SECURITY_SECRET_PROVIDER, value: "mounted-files"}
+            - {name: ROCKETMQ_SECURITY_ADMIN_IDENTITY, value: "/var/run/secrets/rocketmq/admin.identity"}
+            - {name: ROCKETMQ_SECURITY_REQUEST_POLICY, value: "/var/run/secrets/rocketmq/request-policy.json"}
+            - {name: ROCKETMQ_RELEASE_COMMIT, value: "1111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_NONCE, value: "local-validation"}
+            - {name: ROCKETMQ_RELEASE_CONFIG_DIGEST, value: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+            - {name: ROCKETMQ_RELEASE_SECRET_VERSION, value: "local-reference-1"}
+            - {name: ROCKETMQ_STORAGE_GENERATION, value: "1"}
+
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - {name: ROCKETMQ_HOME, value: /var/lib/rocketmq/controller}
+            - {name: ROCKETMQ_CONTROLLER_RAFT_BIND_ADDR, value: "0.0.0.0:60110"}
+            - {name: ROCKETMQ_CONTROLLER_AUTO_INITIALIZE_CLUSTER, value: "true"}
+            - {name: OTEL_SERVICE_NAME, value: rocketmq-controller}
+          ports:
+            - {name: health, containerPort: 8088, protocol: TCP}
+            - {name: remoting, containerPort: 60109, protocol: TCP}
+            - {name: raft, containerPort: 60110, protocol: TCP}
+          lifecycle:
+            preStop:
+              httpGet:
+                path: /drainz
+                port: health
+                scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rocketmq/controller-config
+              readOnly: true
+            - name: maintenance-policy
+              mountPath: /etc/rocketmq/auth/maintenance-policy.json
+              subPath: maintenance-policy.json
+              readOnly: true
+            - {name: data, mountPath: /var/lib/rocketmq/controller}
+            - {name: runtime-secrets, mountPath: /var/run/secrets/rocketmq, readOnly: true}
+            - {name: tmp, mountPath: /tmp/rocketmq}
+      volumes:
+        - name: config
+          configMap:
+            name: rocketmq-controller-config
+        - name: maintenance-policy
+          configMap:
+            name: rocketmq-maintenance-policy-v1
+            items:
+              - key: maintenance-policy.json
+                path: maintenance-policy.json
+        - name: runtime-secrets
+          secret:
+            secretName: "rocketmq-runtime-secrets"
+            optional: false
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: rocketmq-controller
+          app.kubernetes.io/instance: rocketmq
+          app.kubernetes.io/part-of: rocketmq-rust
+          app.kubernetes.io/managed-by: Helm
+          app.kubernetes.io/version: "0.1.0"
+          rocketmqrust.com/service: controller
+          rocketmqrust.com/architecture-milestone: P0-05
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: "rocketmq-retain"
+        resources:
+          requests:
+            storage: 10Gi

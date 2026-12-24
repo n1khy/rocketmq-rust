@@ -1,0 +1,1612 @@
+// Copyright 2023 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use super::*;
+#[allow(unused_must_use)]
+#[allow(unused_assignments)]
+impl DefaultMQProducerImpl {
+    #[inline]
+    pub(super) fn request_correlation_id(msg: &Message) -> crate::ClientResult<CheetahString> {
+        msg.property(MessageConst::PROPERTY_CORRELATION_ID)
+            .map(CheetahString::from_slice)
+            .ok_or_else(|| mq_client_err!("Request correlation id was not set before sending request message"))
+    }
+
+    #[inline]
+    pub async fn send_with_timeout(&self, mut msg: Outgoing, timeout: u64) -> crate::ClientResult<Option<SendResult>> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        self.send_default_impl(&mut msg, CommunicationMode::Sync, None, deadline)
+            .await
+    }
+
+    #[inline]
+    pub async fn send(&self, mut msg: Outgoing) -> crate::ClientResult<Option<SendResult>> {
+        let runtime = self.runtime_snapshot();
+        let deadline = RequestDeadline::from_timeout_millis(runtime.producer_config.send_msg_timeout() as u64);
+        self.send_default_impl_with_runtime(&mut msg, CommunicationMode::Sync, None, deadline, &runtime)
+            .await
+    }
+
+    #[inline]
+    pub async fn async_send_with_callback(
+        &self,
+        msg: Outgoing,
+        send_callback: Option<ArcSendCallback>,
+    ) -> crate::ClientResult<()> {
+        let runtime = self.runtime_snapshot();
+        self.async_send_with_callback_timeout(msg, send_callback, runtime.producer_config.send_msg_timeout() as u64)
+            .await
+    }
+
+    #[inline]
+    pub async fn sync_send_with_message_queue(
+        &self,
+        msg: Outgoing,
+        mq: MessageQueue,
+    ) -> crate::ClientResult<Option<SendResult>> {
+        let runtime = self.runtime_snapshot();
+        self.sync_send_with_message_queue_timeout(msg, mq, runtime.producer_config.send_msg_timeout() as u64)
+            .await
+    }
+
+    #[inline]
+    pub async fn send_oneway(&self, mut msg: Outgoing) -> crate::ClientResult<()> {
+        let runtime = self.runtime_snapshot();
+        let deadline = RequestDeadline::from_timeout_millis(runtime.producer_config.send_msg_timeout() as u64);
+        self.send_default_impl_with_runtime(&mut msg, CommunicationMode::Oneway, None, deadline, &runtime)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn send_oneway_with_message_queue(&self, mut msg: Outgoing, mq: MessageQueue) -> crate::ClientResult<()> {
+        self.make_sure_state_ok()?;
+        let runtime = self.runtime_snapshot();
+        let deadline = RequestDeadline::from_timeout_millis(runtime.producer_config.send_msg_timeout() as u64);
+        Self::validate_outgoing(&msg, runtime.producer_config.as_ref())?;
+
+        self.send_kernel_impl_with_runtime(&mut msg, &mq, CommunicationMode::Oneway, None, None, deadline, &runtime)
+            .await
+            .map_err(|input| producer_retry_input_error(input, None))?;
+        Ok(())
+    }
+
+    /// Admits a batch of messages into the bounded one-way egress.
+    ///
+    /// Accepted messages are processed by the producer's fixed worker set. Each message keeps its
+    /// byte reservation until the transport writer completes, so the batch cannot create one task
+    /// or one independent memory allocation budget per message.
+    ///
+    /// # Arguments
+    /// * `msgs` - Iterator of messages to send
+    ///
+    /// The return value is the number of messages accepted by the egress. Invalid messages and
+    /// messages without a current publish route are skipped. Capacity or lifecycle rejection is
+    /// returned immediately and no request is built for that rejected message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the producer is not running, request construction fails, the deadline
+    /// has already expired, or the bounded egress rejects admission.
+    ///
+    /// # Example
+    /// ```rust,ignore
+    /// let messages = vec![msg1, msg2, msg3];
+    /// producer.send_oneway_batch(messages).await?;
+    /// ```
+    pub async fn send_oneway_batch<T>(&self, msgs: impl IntoIterator<Item = T>) -> crate::ClientResult<usize>
+    where
+        T: Into<Outgoing> + Send + Sync,
+    {
+        self.make_sure_state_ok()?;
+
+        let runtime = self.runtime_snapshot();
+        let timeout = runtime.producer_config.send_msg_timeout() as u64;
+        let mut sent_count = 0;
+
+        for msg in msgs {
+            let mut msg: Outgoing = msg.into();
+            // Validate each message
+            if let Err(e) = Self::validate_outgoing(&msg, runtime.producer_config.as_ref()) {
+                tracing::debug!("Message validation failed in batch oneway: {:?}", e);
+                continue;
+            }
+
+            let topic = msg.message().topic().clone();
+            let topic_publish_info = self.try_to_find_topic_publish_info_with_runtime(&topic, &runtime).await;
+
+            if let Some(info) = topic_publish_info {
+                if info.ok() {
+                    if let Some(mq) = self.select_one_message_queue(&info, None, false) {
+                        let client_instance = self.client_instance()?;
+                        let broker_name = client_instance.get_broker_name_from_message_queue(&mq).await;
+                        let Some(broker_addr) = client_instance.find_broker_address_in_publish(broker_name.as_ref())
+                        else {
+                            continue;
+                        };
+                        let broker_addr = mix_all::broker_vip_channel(
+                            runtime.client_config.vip_channel_enabled,
+                            broker_addr.as_str(),
+                        );
+                        let mq_client_api = client_instance.get_mq_client_api_impl()?;
+                        let command_factory = mq_client_api.remoting_command_factory();
+
+                        let retained_bytes = Self::message_body_len_for_backpressure(&msg).saturating_add(4 * 1024);
+                        let deadline = rocketmq_transport::api::RequestDeadline::from_timeout_millis(timeout);
+                        let admission = self.oneway_egress()?.try_admit(retained_bytes, deadline, || {
+                            let plan = self.prepare_plan(&mut msg, &runtime)?;
+                            let header = plan.header(
+                                send_plan::Attempt {
+                                    queue: &mq,
+                                    broker_name: &broker_name,
+                                },
+                                &runtime.send_config,
+                            );
+                            let request = plan.build_request(header, command_factory);
+                            Ok(OnewayEnvelope {
+                                broker_addr,
+                                deadline,
+                                send: Box::new(move |broker_addr, deadline, permit| {
+                                    Box::pin(async move {
+                                        mq_client_api
+                                            .send_oneway_with_permit(&broker_addr, request, deadline, permit)
+                                            .await
+                                    })
+                                }),
+                            })
+                        })?;
+                        match admission {
+                            OnewayAdmissionDecision::Accepted => sent_count += 1,
+                            OnewayAdmissionDecision::Rejected(rejection) => {
+                                let _ = rejection;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(sent_count)
+    }
+
+    #[inline]
+    pub async fn sync_send_with_message_queue_timeout(
+        &self,
+        mut msg: Outgoing,
+        mq: MessageQueue,
+        timeout: u64,
+    ) -> crate::ClientResult<Option<SendResult>> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        self.make_sure_state_ok()?;
+        let runtime = self.runtime_snapshot();
+        Self::validate_outgoing(&msg, runtime.producer_config.as_ref())?;
+
+        if msg.message().topic() != mq.topic_str() {
+            return Err(mq_client_err!("message's topic not equal mq's topic"));
+        }
+        if deadline.is_expired() {
+            return Err(crate::ClientError::timeout("send_with_timeout", timeout));
+        }
+        self.send_kernel_impl_with_runtime(&mut msg, &mq, CommunicationMode::Sync, None, None, deadline, &runtime)
+            .await
+            .map_err(|input| producer_retry_input_error(input, None))
+    }
+
+    #[inline]
+    pub async fn async_send_with_message_queue_callback(
+        &self,
+        msg: Outgoing,
+        mq: MessageQueue,
+        send_callback: Option<ArcSendCallback>,
+    ) -> crate::ClientResult<()> {
+        let runtime = self.runtime_snapshot();
+        self.async_send_batch_to_queue_with_callback_timeout(
+            msg,
+            mq,
+            send_callback,
+            runtime.producer_config.send_msg_timeout() as u64,
+        )
+        .await
+    }
+
+    pub async fn send_with_selector_callback_timeout<S, T>(
+        &self,
+        msg: Outgoing,
+        selector: S,
+        arg: T,
+        send_callback: Option<ArcSendCallback>,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let producer_impl = self.self_reference()?;
+        let msg_len = Self::message_body_len_for_backpressure(&msg);
+        let send_callback_clone = send_callback.clone();
+        let future = async move {
+            if deadline.is_expired() {
+                Self::notify_callback_exception(&send_callback_clone, &Self::async_send_rejected_error("call timeout"));
+                return Ok(None);
+            }
+
+            producer_impl
+                .send_select_impl(
+                    msg,
+                    selector,
+                    arg,
+                    CommunicationMode::Async,
+                    send_callback_clone,
+                    deadline,
+                )
+                .await
+        };
+        self.execute_async_message_send(future, send_callback, deadline, msg_len)
+            .await
+    }
+
+    pub async fn send_oneway_with_selector<S, T>(&self, msg: Outgoing, selector: S, arg: T) -> crate::ClientResult<()>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync,
+    {
+        let runtime = self.runtime_snapshot();
+        let deadline = RequestDeadline::from_timeout_millis(runtime.producer_config.send_msg_timeout() as u64);
+        self.send_select_impl(msg, selector, arg, CommunicationMode::Oneway, None, deadline)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn send_select_impl<S, T>(
+        &self,
+        mut msg: Outgoing,
+        selector: S,
+        arg: T,
+        communication_mode: CommunicationMode,
+        send_message_callback: Option<ArcSendCallback>,
+        deadline: RequestDeadline,
+    ) -> crate::ClientResult<Option<SendResult>>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send + Sync,
+    {
+        let runtime = self.runtime_snapshot();
+        self.make_sure_state_ok()?;
+        Self::validate_outgoing(&msg, runtime.producer_config.as_ref())?;
+        let topic_publish_info = self
+            .try_to_find_topic_publish_info_with_runtime(msg.message().topic(), &runtime)
+            .await;
+        if let Some(topic_publish_info) = topic_publish_info {
+            if topic_publish_info.ok() {
+                let client_instance = self.client_instance()?;
+                let message_queue_list = client_instance
+                    .mq_admin_impl
+                    .parse_publish_message_queues(&topic_publish_info.message_queue_list, &runtime.client_config);
+                let message_queue = Self::select_message_queue_with_user_message(
+                    &runtime.client_config,
+                    &message_queue_list,
+                    msg.message(),
+                    &selector,
+                    &arg,
+                );
+                if deadline.is_expired() {
+                    return Err(crate::ClientError::timeout("sendSelectImpl", deadline.budget_millis()));
+                }
+                if let Some(message_queue) = message_queue {
+                    return self
+                        .send_kernel_impl_with_runtime(
+                            &mut msg,
+                            &message_queue,
+                            communication_mode,
+                            send_message_callback,
+                            None,
+                            deadline,
+                            &runtime,
+                        )
+                        .await
+                        .map_err(|input| producer_retry_input_error(input, None));
+                }
+                return Err(mq_client_err!("select message queue return null."));
+            }
+        }
+        self.validate_name_server_setting()?;
+        Err(mq_client_err!(format!(
+            "No route info for this topic, {}",
+            msg.message().topic()
+        )))
+    }
+
+    #[inline]
+    pub async fn async_send_batch_to_queue_with_callback_timeout(
+        &self,
+        mut msg: Outgoing,
+        mq: MessageQueue,
+        send_callback: Option<ArcSendCallback>,
+        timeout: u64,
+    ) -> crate::ClientResult<()> {
+        let producer_impl = self.self_reference()?;
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let send_callback_inner = send_callback.clone();
+        let msg_len = Self::message_body_len_for_backpressure(&msg);
+        let future = async move {
+            if let Err(err) = producer_impl.make_sure_state_ok() {
+                Self::notify_callback_exception(&send_callback_inner, &err);
+                return;
+            }
+            let runtime = producer_impl.runtime_snapshot();
+            if let Err(err) = Self::validate_outgoing(&msg, runtime.producer_config.as_ref()) {
+                Self::notify_callback_exception(&send_callback_inner, &err);
+                return;
+            }
+            if msg.message().topic() != mq.topic_str() {
+                let err = mq_client_err!("Topic of the message does not match its target message queue");
+                Self::notify_callback_exception(&send_callback_inner, &err);
+                return;
+            }
+
+            if deadline.is_expired() {
+                Self::notify_callback_exception(&send_callback_inner, &Self::async_send_rejected_error("call timeout"));
+                return;
+            }
+            let result = producer_impl
+                .send_kernel_impl_with_runtime(
+                    &mut msg,
+                    &mq,
+                    CommunicationMode::Async,
+                    send_callback_inner.clone(),
+                    None,
+                    deadline,
+                    &runtime,
+                )
+                .await;
+            match result {
+                Ok(_) => {}
+                Err(input) => {
+                    let err = producer_retry_input_error(input, None);
+                    Self::notify_callback_exception(&send_callback_inner, &err);
+                }
+            }
+        };
+
+        self.execute_async_message_send(future, send_callback, deadline, msg_len)
+            .await
+    }
+
+    pub async fn async_send_with_callback_timeout(
+        &self,
+        mut msg: Outgoing,
+        send_callback: Option<ArcSendCallback>,
+        timeout: u64,
+    ) -> crate::ClientResult<()> {
+        let producer_impl = self.self_reference()?;
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let send_callback_inner = send_callback.clone();
+        let msg_len = Self::message_body_len_for_backpressure(&msg);
+        let future = async move {
+            if deadline.is_expired() {
+                Self::notify_callback_exception(
+                    &send_callback_inner,
+                    &Self::async_send_rejected_error("asyncSend call timeout"),
+                );
+                return;
+            }
+
+            let result = Box::pin(producer_impl.send_default_impl(
+                &mut msg,
+                CommunicationMode::Async,
+                send_callback_inner.clone(),
+                deadline,
+            ))
+            .await;
+            match result {
+                Ok(_) => {}
+                Err(err) => {
+                    Self::notify_callback_exception(&send_callback_inner, &err);
+                }
+            }
+        };
+
+        self.execute_async_message_send(future, send_callback, deadline, msg_len)
+            .await
+    }
+
+    pub(super) async fn execute_async_message_send<F>(
+        &self,
+        f: F,
+        send_callback: Option<ArcSendCallback>,
+        deadline: RequestDeadline,
+        msg_len: usize,
+    ) -> crate::ClientResult<()>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let runtime = self.runtime_snapshot();
+        let is_enable_backpressure_for_async_mode = runtime.producer_config.enable_backpressure_for_async_mode();
+
+        let (acquire_value_num, acquire_value_size) = if is_enable_backpressure_for_async_mode {
+            let Some(acquire_value_num) =
+                Self::acquire_async_send_permits(&self.semaphore_async_send_num, 1, deadline).await
+            else {
+                Self::notify_callback_exception(
+                    &send_callback,
+                    &Self::async_send_rejected_error("send message tryAcquire semaphoreAsyncNum timeout"),
+                );
+                return Ok(());
+            };
+            let size_permits = u32::try_from(msg_len).unwrap_or(u32::MAX);
+            let Some(acquire_value_size) =
+                Self::acquire_async_send_permits(&self.semaphore_async_send_size, size_permits, deadline).await
+            else {
+                Self::notify_callback_exception(
+                    &send_callback,
+                    &Self::async_send_rejected_error("send message tryAcquire semaphoreAsyncSize timeout"),
+                );
+                return Ok(());
+            };
+            (Some(acquire_value_num), Some(acquire_value_size))
+        } else {
+            (None, None)
+        };
+        let task = async move {
+            let _acquire_value_num = acquire_value_num;
+            let _acquire_value_size = acquire_value_size;
+            f.await;
+        };
+        if let Err(error) = self.spawn_tracked_task(task) {
+            let error = ClientError::service_source("producer_async_send", error);
+            Self::notify_callback_exception(&send_callback, &error);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Takes `permits` from `semaphore` for one async send, waiting no longer than `deadline`.
+    ///
+    /// Returns `None` when the deadline has already passed, the wait times out or the semaphore
+    /// is closed. Free permits are taken without arming a timer.
+    async fn acquire_async_send_permits(
+        semaphore: &Arc<Semaphore>,
+        permits: u32,
+        deadline: RequestDeadline,
+    ) -> Option<OwnedSemaphorePermit> {
+        if deadline.is_expired() {
+            return None;
+        }
+        match Arc::clone(semaphore).try_acquire_many_owned(permits) {
+            Ok(permit) => return Some(permit),
+            Err(TryAcquireError::Closed) => return None,
+            Err(TryAcquireError::NoPermits) => {}
+        }
+        deadline
+            .timeout(Arc::clone(semaphore).acquire_many_owned(permits))
+            .await
+            .ok()?
+            .ok()
+    }
+
+    pub(super) async fn send_default_impl(
+        &self,
+        msg: &mut Outgoing,
+        communication_mode: CommunicationMode,
+        send_callback: Option<ArcSendCallback>,
+        deadline: RequestDeadline,
+    ) -> crate::ClientResult<Option<SendResult>> {
+        let runtime = self.runtime_snapshot();
+        self.send_default_impl_with_runtime(msg, communication_mode, send_callback, deadline, &runtime)
+            .await
+    }
+
+    pub(super) async fn send_default_impl_with_runtime(
+        &self,
+        msg: &mut Outgoing,
+        communication_mode: CommunicationMode,
+        send_callback: Option<ArcSendCallback>,
+        deadline: RequestDeadline,
+        runtime: &ProducerRuntimeSnapshot,
+    ) -> crate::ClientResult<Option<SendResult>> {
+        #[cfg(feature = "observability")]
+        let stage = if communication_mode == CommunicationMode::Sync {
+            self.client_instance().ok().map(|client| {
+                rocketmq_observability::trace::send_stage::span(
+                    client.telemetry_handle(),
+                    rocketmq_observability::trace::send_stage::SendStage::ProducerSync,
+                    msg.message().topic().as_str(),
+                )
+            })
+        } else {
+            None
+        };
+        let send = self.send_default_call(msg, communication_mode, send_callback, deadline, runtime);
+        #[cfg(feature = "observability")]
+        if let Some(span) = stage.filter(|span| !span.is_disabled()) {
+            let result = tracing::Instrument::instrument(send, span.clone()).await;
+            span.record(
+                "rocketmq.send.outcome",
+                match &result {
+                    Ok(_) => "completed",
+                    Err(e) if e.descriptor().class() == rocketmq_error::ErrorClass::TIMEOUT => "timeout",
+                    Err(_) => "error",
+                },
+            );
+            return result;
+        }
+        send.await
+    }
+
+    async fn send_default_call(
+        &self,
+        msg: &mut Outgoing,
+        communication_mode: CommunicationMode,
+        send_callback: Option<ArcSendCallback>,
+        deadline: RequestDeadline,
+        runtime: &ProducerRuntimeSnapshot,
+    ) -> crate::ClientResult<Option<SendResult>> {
+        self.make_sure_state_ok()?;
+        Self::validate_outgoing(msg, runtime.producer_config.as_ref())?;
+
+        let topic = msg.message().topic().clone();
+        if communication_mode == CommunicationMode::Oneway {
+            if let Some(topic_publish_info) = self.try_to_find_topic_publish_info_with_runtime(&topic, runtime).await {
+                if topic_publish_info.ok() {
+                    let ctx = SendContext::new(deadline, communication_mode);
+                    return self
+                        .send_with_retry(msg, &topic, &topic_publish_info, send_callback, ctx, runtime)
+                        .await;
+                }
+            }
+            self.validate_name_server_setting()?;
+            return Err(mq_client_err!(
+                ClientErrorCode::NOT_FOUND_TOPIC_EXCEPTION,
+                format!(
+                    "No route info of this topic:{},{}",
+                    topic,
+                    FAQUrl::suggest_todo(FAQUrl::NO_TOPIC_ROUTE_INFO)
+                )
+            ));
+        }
+        let topic_publish_info = self
+            .topic_publish_info_table
+            .get(&topic)
+            .map(|entry| Arc::clone(entry.value()))
+            .unwrap_or_else(|| Arc::new(TopicPublishInfo::new()));
+        let ctx = SendContext::new(deadline, communication_mode);
+        self.send_with_retry(msg, &topic, &topic_publish_info, send_callback, ctx, runtime)
+            .await
+    }
+}
+
+#[allow(unused_must_use)]
+#[allow(unused_assignments)]
+impl DefaultMQProducerImpl {
+    pub(super) async fn send_kernel_impl_with_runtime(
+        &self,
+        msg: &mut Outgoing,
+        mq: &MessageQueue,
+        communication_mode: CommunicationMode,
+        send_callback: Option<ArcSendCallback>,
+        topic_publish_info: Option<&TopicPublishInfoSnapshot>,
+        deadline: RequestDeadline,
+        runtime: &ProducerRuntimeSnapshot,
+    ) -> Result<Option<SendResult>, RetryInput> {
+        let plan = self.prepare_plan(msg, runtime)?;
+        self.send_prepared_attempt(
+            msg,
+            &plan,
+            mq,
+            communication_mode,
+            send_callback,
+            topic_publish_info,
+            deadline,
+            runtime,
+        )
+        .await
+    }
+
+    pub(super) async fn send_prepared_attempt(
+        &self,
+        outgoing: &Outgoing,
+        plan: &SendPlan,
+        mq: &MessageQueue,
+        communication_mode: CommunicationMode,
+        send_callback: Option<ArcSendCallback>,
+        topic_publish_info: Option<&TopicPublishInfoSnapshot>,
+        deadline: RequestDeadline,
+        runtime: &ProducerRuntimeSnapshot,
+    ) -> Result<Option<SendResult>, RetryInput> {
+        let msg = outgoing.message();
+        let begin_start_time = Instant::now();
+
+        let client_instance = self.client_instance()?;
+
+        let mut broker_name = client_instance.get_broker_name_from_message_queue(mq).await;
+        let mut broker_addr = client_instance.find_broker_address_in_publish(broker_name.as_ref());
+        if broker_addr.is_none() && topic_publish_info.is_none() {
+            // Explicit queues can be sent before this producer has discovered any routes.
+            // Refresh once within the send deadline, keeping the caller's queue and leaving
+            // route retries for automatically selected queues to the existing retry owner.
+            client_instance
+                .refresh_topic_route_info_once(msg.topic(), deadline)
+                .await?;
+            broker_name = client_instance.get_broker_name_from_message_queue(mq).await;
+            broker_addr = client_instance.find_broker_address_in_publish(broker_name.as_ref());
+        }
+        let Some(mut broker_addr) = broker_addr else {
+            return Err(RetryInput::RouteUnavailable);
+        };
+        broker_addr = mix_all::broker_vip_channel(runtime.client_config.vip_channel_enabled, broker_addr.as_str());
+
+        let namespace = runtime.client_config.resolved_namespace();
+        let is_transaction_prepared = plan.sys_flag & MessageSysFlag::TRANSACTION_PREPARED_TYPE != 0;
+        if self.has_check_forbidden_hook() {
+            let check_forbidden_context = CheckForbiddenContext {
+                name_srv_addr: runtime.client_config.get_namesrv_addr(),
+                group: Some(runtime.send_config.producer_group.clone()),
+                communication_mode: Some(communication_mode),
+                broker_addr: Some(broker_addr.clone()),
+                message: Some(msg),
+                mq: Some(mq),
+                unit_mode: runtime.send_config.unit_mode,
+                ..Default::default()
+            };
+            self.execute_check_forbidden_hook(&check_forbidden_context)?;
+        }
+
+        let producer_group = &runtime.send_config.producer_group;
+        let request_header = plan.header(
+            send_plan::Attempt {
+                queue: mq,
+                broker_name: &broker_name,
+            },
+            &runtime.send_config,
+        );
+
+        let mut send_message_context = if self.has_send_message_hook() {
+            let mut context = SendMessageContext {
+                producer_group: Some(producer_group.clone()),
+                communication_mode: Some(communication_mode),
+                born_host: runtime.client_config.client_ip.clone(),
+                broker_addr: Some(broker_addr.clone()),
+                message: Some(msg),
+                message_trace_snapshot: Some(SendMessageTraceSnapshot::from_message(msg)),
+                mq: Some(mq),
+                namespace,
+                trace_start_time: Some(current_millis()),
+                ..Default::default()
+            };
+            if is_transaction_prepared {
+                context.msg_type = Some(MessageType::TransMsgHalf);
+            } else if [
+                MessageConst::PROPERTY_STARTDE_LIVER_TIME,
+                MessageConst::PROPERTY_DELAY_TIME_LEVEL,
+                MessageConst::PROPERTY_TIMER_DELIVER_MS,
+                MessageConst::PROPERTY_TIMER_DELAY_SEC,
+                MessageConst::PROPERTY_TIMER_DELAY_MS,
+            ]
+            .iter()
+            .any(|key| msg.property(key).is_some())
+            {
+                context.msg_type = Some(MessageType::DelayMsg);
+            }
+            let context = Some(context);
+            self.execute_send_message_hook_before(&context);
+            context
+        } else {
+            None
+        };
+
+        let send_result = match communication_mode {
+            CommunicationMode::Async => {
+                if deadline.is_expired() {
+                    return Err(crate::ClientError::timeout("sendKernelImpl", deadline.budget_millis()).into());
+                }
+                client_instance
+                    .get_mq_client_api_impl()?
+                    .send_message(
+                        &broker_addr,
+                        &broker_name,
+                        outgoing,
+                        plan,
+                        request_header,
+                        deadline,
+                        communication_mode,
+                        send_callback,
+                        topic_publish_info,
+                        Some(Arc::clone(&client_instance)),
+                        runtime.producer_config.retry_times_when_send_async_failed(),
+                        &mut send_message_context,
+                        self,
+                    )
+                    .await
+            }
+            CommunicationMode::Oneway | CommunicationMode::Sync => {
+                if deadline.is_expired() {
+                    return Err(crate::ClientError::timeout("sendKernelImpl", deadline.budget_millis()).into());
+                }
+                client_instance
+                    .get_mq_client_api_impl()?
+                    .send_message_simple(
+                        &broker_addr,
+                        &broker_name,
+                        outgoing,
+                        plan,
+                        request_header,
+                        deadline,
+                        communication_mode,
+                        &mut send_message_context,
+                        self,
+                    )
+                    .await
+            }
+        };
+
+        client_instance.client_metrics().record_send(begin_start_time.elapsed());
+
+        match send_result {
+            Ok(result) => {
+                // Async completion owns the terminal hook and the route that produced its receipt.
+                if communication_mode != CommunicationMode::Async && self.has_send_message_hook() {
+                    if let Some(smc) = send_message_context.as_mut() {
+                        smc.send_result = result.as_ref();
+                    }
+                    self.execute_send_message_hook_after(&send_message_context);
+                }
+                Ok(result)
+            }
+            Err(err) => {
+                if self.has_send_message_hook() {
+                    if let Some(smc) = send_message_context.as_mut() {
+                        smc.exception = Some(producer_retry_hook_error(&err));
+                    }
+                    self.execute_send_message_hook_after(&send_message_context);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    pub fn execute_send_message_hook_before(&self, context: &Option<SendMessageContext<'_>>) {
+        let hooks = self.send_message_hooks();
+        for hook in hooks.iter() {
+            hook.send_message_before(context);
+        }
+    }
+
+    pub fn execute_send_message_hook_after(&self, context: &Option<SendMessageContext<'_>>) {
+        let hooks = self.send_message_hooks();
+        for hook in hooks.iter() {
+            hook.send_message_after(context);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn send_message_hooks(&self) -> Arc<[Arc<dyn SendMessageHook>]> {
+        Arc::clone(&self.send_message_hook_list.read())
+    }
+
+    #[inline]
+    pub fn has_send_message_hook(&self) -> bool {
+        self.has_send_message_hooks.load(Ordering::Acquire)
+    }
+
+    pub(super) fn context_error(message: String) -> Arc<ClientError> {
+        Arc::new(ClientError::response_process_failed("send_message", message))
+    }
+
+    #[inline]
+    pub fn has_check_forbidden_hook(&self) -> bool {
+        self.has_check_forbidden_hooks.load(Ordering::Acquire)
+    }
+
+    #[inline]
+    pub fn has_end_transaction_hook(&self) -> bool {
+        self.has_end_transaction_hooks.load(Ordering::Acquire)
+    }
+
+    pub fn execute_check_forbidden_hook(&self, context: &CheckForbiddenContext) -> crate::ClientResult<()> {
+        let hooks = Arc::clone(&self.check_forbidden_hook_list.read());
+        for hook in hooks.iter() {
+            hook.check_forbidden(context)?;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub fn select_one_message_queue(
+        &self,
+        tp_info: &TopicPublishInfo,
+        last_broker_name: Option<&CheetahString>,
+        reset_index: bool,
+    ) -> Option<MessageQueue> {
+        self.mq_fault_strategy
+            .read()
+            .select_one_message_queue(tp_info, last_broker_name, reset_index)
+    }
+
+    pub(super) fn validate_name_server_setting(&self) -> crate::ClientResult<()> {
+        let binding = self.client_instance()?.get_mq_client_api_impl()?;
+        let ns_list = binding.get_name_server_address_list();
+        if ns_list.is_empty() {
+            return Err(mq_client_err!(
+                ClientErrorCode::NO_NAME_SERVER_EXCEPTION,
+                format!(
+                    "No name remoting_server address, please set it. {}",
+                    FAQUrl::suggest_todo(FAQUrl::NAME_SERVER_ADDR_NOT_EXIST_URL)
+                )
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn try_to_find_topic_publish_info(&self, topic: &Topic) -> Option<TopicPublishInfoSnapshot> {
+        let runtime = self.runtime_snapshot();
+        self.try_to_find_topic_publish_info_with_runtime(topic, &runtime).await
+    }
+
+    pub(super) async fn try_to_find_topic_publish_info_with_runtime(
+        &self,
+        topic: &Topic,
+        runtime: &ProducerRuntimeSnapshot,
+    ) -> Option<TopicPublishInfoSnapshot> {
+        let mut topic_publish_info = self
+            .topic_publish_info_table
+            .get(topic)
+            .map(|entry| Arc::clone(entry.value()));
+        if !topic_publish_info.as_ref().is_some_and(|info| info.ok()) {
+            self.topic_publish_info_table
+                .insert(topic.clone(), Arc::new(TopicPublishInfo::new()));
+            let Ok(client_instance) = self.client_instance() else {
+                tracing::debug!(
+                    "Skip topic route refresh for {} because MQClientInstance is not available",
+                    topic
+                );
+                return self
+                    .topic_publish_info_table
+                    .get(topic)
+                    .map(|entry| Arc::clone(entry.value()));
+            };
+            client_instance
+                .update_topic_route_info_from_name_server_topic(topic)
+                .await;
+            topic_publish_info = self
+                .topic_publish_info_table
+                .get(topic)
+                .map(|entry| Arc::clone(entry.value()));
+        }
+
+        let topic_publish_info_ref = topic_publish_info.as_ref()?;
+        if topic_publish_info_ref.have_topic_router_info || topic_publish_info_ref.ok() {
+            return topic_publish_info;
+        }
+
+        let Ok(client_instance) = self.client_instance() else {
+            tracing::debug!(
+                "Skip default topic route refresh for {} because MQClientInstance is not available",
+                topic
+            );
+            return topic_publish_info;
+        };
+        client_instance
+            .update_topic_route_info_from_name_server_default(topic, true, Some(&runtime.producer_config))
+            .await;
+        self.topic_publish_info_table
+            .get(topic)
+            .map(|entry| Arc::clone(entry.value()))
+    }
+
+    pub(super) fn make_sure_state_ok(&self) -> crate::ClientResult<()> {
+        let current_state = ProducerState::from_u8(self.state.load(Ordering::Acquire));
+        if current_state != ProducerState::Running {
+            return Err(mq_client_err!(format!(
+                "The producer service state not OK, {:?} {}",
+                current_state,
+                FAQUrl::suggest_todo(FAQUrl::CLIENT_SERVICE_NOT_OK)
+            )));
+        }
+        Ok(())
+    }
+
+    /// Ensure producer is in running state (atomic check)
+    /// Freeze hook lists from mutable to immutable (called once during start)
+    pub(super) fn freeze_hook_lists(&self) {
+        // Take ownership of pending hooks and convert to Arc<[_]>
+        if let Some(send_hooks) = self.pending_send_hooks.lock().take() {
+            if !send_hooks.is_empty() {
+                let hooks: Arc<[Arc<dyn SendMessageHook>]> = send_hooks.into();
+                tracing::info!("Frozen {} send message hooks", hooks.len());
+                *self.send_message_hook_list.write() = hooks;
+                self.has_send_message_hooks.store(true, Ordering::Release);
+            }
+        }
+
+        if let Some(end_hooks) = self.pending_end_transaction_hooks.lock().take() {
+            if !end_hooks.is_empty() {
+                let hooks: Arc<[Arc<dyn EndTransactionHook>]> = end_hooks.into();
+                tracing::info!("Frozen {} end transaction hooks", hooks.len());
+                *self.end_transaction_hook_list.write() = hooks;
+                self.has_end_transaction_hooks.store(true, Ordering::Release);
+            }
+        }
+
+        if let Some(forbidden_hooks) = self.pending_forbidden_hooks.lock().take() {
+            if !forbidden_hooks.is_empty() {
+                let hooks: Arc<[Arc<dyn CheckForbiddenHook>]> = forbidden_hooks.into();
+                tracing::info!("Frozen {} check forbidden hooks", hooks.len());
+                *self.check_forbidden_hook_list.write() = hooks;
+                self.has_check_forbidden_hooks.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    #[inline]
+    pub(super) fn ensure_running(&self) -> crate::ClientResult<()> {
+        if self.state.load(Ordering::Acquire) != ProducerState::Running as u8 {
+            return Err(mq_client_err!(format!(
+                "Producer is not running, current state: {:?}",
+                ProducerState::from_u8(self.state.load(Ordering::Relaxed))
+            )));
+        }
+        Ok(())
+    }
+
+    pub async fn invoke_message_queue_selector<S, T>(
+        &self,
+        msg: &Message,
+        selector: S,
+        arg: &T,
+        timeout: u64,
+    ) -> crate::ClientResult<MessageQueue>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send,
+    {
+        let begin_start_time = Instant::now();
+        let runtime = self.runtime_snapshot();
+        self.make_sure_state_ok()?;
+        Validators::check_message(msg, runtime.producer_config.as_ref())?;
+        let topic_publish_info = self
+            .try_to_find_topic_publish_info_with_runtime(msg.topic(), &runtime)
+            .await;
+        if let Some(topic_publish_info) = topic_publish_info {
+            if topic_publish_info.ok() {
+                let client_instance = self.client_instance()?;
+                let message_queue_list = client_instance
+                    .mq_admin_impl
+                    .parse_publish_message_queues(&topic_publish_info.message_queue_list, &runtime.client_config);
+                let message_queue = Self::select_message_queue_with_user_message(
+                    &runtime.client_config,
+                    &message_queue_list,
+                    msg,
+                    &selector,
+                    arg,
+                );
+                let cost_time = begin_start_time.elapsed().as_millis() as u64;
+                if timeout < cost_time {
+                    return Err(crate::ClientError::timeout("sendSelectImpl", timeout));
+                }
+                if let Some(message_queue) = message_queue {
+                    return Ok(runtime.client_config.queue_with_resolved_namespace(message_queue));
+                }
+                return Err(mq_client_err!("select message queue return None."));
+            }
+        }
+        self.validate_name_server_setting()?;
+        Err(mq_client_err!("select message queue return null."))
+    }
+
+    pub async fn send_with_selector_timeout<S, T>(
+        &self,
+        msg: Outgoing,
+        selector: S,
+        arg: T,
+        timeout: u64,
+    ) -> crate::ClientResult<Option<SendResult>>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync,
+        T: Send + Sync,
+    {
+        self.send_select_impl(
+            msg,
+            selector,
+            arg,
+            CommunicationMode::Sync,
+            None,
+            RequestDeadline::from_timeout_millis(timeout),
+        )
+        .await
+    }
+
+    pub async fn fetch_publish_message_queues(&self, topic: &CheetahString) -> crate::ClientResult<Vec<MessageQueue>> {
+        self.make_sure_state_ok()?;
+        let runtime = self.runtime_snapshot();
+        let client_instance = self.client_instance()?;
+        let mq_client_api_impl = client_instance
+            .mq_client_api_impl
+            .load_full()
+            .ok_or_else(|| mq_client_err!("MQClientAPIImpl is not available; producer has not been started"))?;
+        client_instance
+            .mq_admin_impl
+            .fetch_publish_message_queues(topic, mq_client_api_impl, &runtime.client_config)
+            .await
+    }
+
+    pub async fn create_topic(
+        &self,
+        key: &str,
+        new_topic: &str,
+        queue_num: i32,
+        topic_sys_flag: i32,
+        attributes: HashMap<String, String>,
+    ) -> crate::ClientResult<()> {
+        self.make_sure_state_ok()?;
+        self.client_instance()?
+            .mq_admin_impl
+            .create_topic(key, new_topic, queue_num, topic_sys_flag, attributes)
+            .await
+    }
+
+    pub async fn search_offset(&self, mq: &MessageQueue, timestamp: u64) -> crate::ClientResult<i64> {
+        self.make_sure_state_ok()?;
+        let mq = self
+            .runtime_snapshot()
+            .client_config
+            .queue_with_resolved_namespace(mq.clone());
+        self.client_instance()?
+            .mq_admin_impl
+            .search_offset(&mq, timestamp)
+            .await
+    }
+
+    pub async fn max_offset(&self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.make_sure_state_ok()?;
+        let mq = self
+            .runtime_snapshot()
+            .client_config
+            .queue_with_resolved_namespace(mq.clone());
+        self.client_instance()?.mq_admin_impl.max_offset(&mq).await
+    }
+
+    pub async fn min_offset(&self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.make_sure_state_ok()?;
+        let mq = self
+            .runtime_snapshot()
+            .client_config
+            .queue_with_resolved_namespace(mq.clone());
+        self.client_instance()?.mq_admin_impl.min_offset(&mq).await
+    }
+
+    pub async fn earliest_msg_store_time(&self, mq: &MessageQueue) -> crate::ClientResult<i64> {
+        self.make_sure_state_ok()?;
+        let mq = self
+            .runtime_snapshot()
+            .client_config
+            .queue_with_resolved_namespace(mq.clone());
+        self.client_instance()?.mq_admin_impl.earliest_msg_store_time(&mq).await
+    }
+
+    pub async fn query_message(
+        &self,
+        topic: &str,
+        key: &str,
+        max_num: i32,
+        begin: u64,
+        end: u64,
+    ) -> crate::ClientResult<QueryResult> {
+        self.make_sure_state_ok()?;
+        self.client_instance()?
+            .mq_admin_impl
+            .query_message(topic, key, max_num, begin, end)
+            .await
+    }
+
+    pub async fn query_message_by_uniq_key(&self, topic: &str, uniq_key: &str) -> crate::ClientResult<StoredMessage> {
+        self.make_sure_state_ok()?;
+        let begin = current_millis().saturating_sub(QUERY_UNIQ_KEY_LOOKBACK_MILLIS);
+        let result = self
+            .client_instance()?
+            .mq_admin_impl
+            .query_message_with_unique_flag(topic, uniq_key, 32, begin, i64::MAX as u64, true)
+            .await?;
+        result
+            .message_list()
+            .first()
+            .cloned()
+            .ok_or_else(|| mq_client_err!("query message by uniq key finished, but no message."))
+    }
+
+    pub async fn view_message(&self, topic: &str, msg_id: &str) -> crate::ClientResult<StoredMessage> {
+        self.make_sure_state_ok()?;
+        self.client_instance()?.mq_admin_impl.view_message(topic, msg_id).await
+    }
+
+    pub async fn request_with_selector<S, T>(
+        &self,
+        mut msg: Message,
+        selector: S,
+        arg: T,
+        timeout: u64,
+    ) -> crate::ClientResult<Box<StoredMessage>>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync,
+    {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let begin_timestamp = Instant::now();
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let request_response_future = Arc::new(RequestResponseFuture::new(correlation_id.clone(), timeout, None));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_response_future_inner = request_response_future.clone();
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future_inner.set_send_request_ok(true);
+                return;
+            }
+            if let Some(error) = err {
+                request_response_future_inner.set_send_request_ok(false);
+                request_response_future_inner.put_response_message(None);
+                request_response_future_inner.set_cause(Self::request_cause_from_error(error));
+            }
+        };
+        let topic = msg.topic().clone();
+        let send_result = self
+            .send_select_impl(
+                Outgoing::Single(msg),
+                selector,
+                arg,
+                CommunicationMode::Async,
+                Some(Arc::new(send_callback)),
+                deadline,
+            )
+            .await;
+        if let Err(error) = send_result {
+            self.request_future_holder.remove_request(correlation_id.as_str()).await;
+            return Err(error);
+        }
+        let cost = begin_timestamp.elapsed().as_millis() as u64;
+        let remaining_timeout = match Self::remaining_request_timeout(timeout, cost) {
+            Ok(remaining_timeout) => remaining_timeout,
+            Err(error) => {
+                self.request_future_holder.remove_request(correlation_id.as_str()).await;
+                return Err(error);
+            }
+        };
+        let result = self
+            .wait_response(&topic, timeout, request_response_future, remaining_timeout)
+            .await;
+
+        self.request_future_holder.remove_request(correlation_id.as_str()).await;
+        result
+    }
+
+    pub async fn request_with_selector_callback<S, T>(
+        &self,
+        mut msg: Message,
+        selector: S,
+        arg: T,
+        request_callback: RequestCallbackFn,
+        timeout: u64,
+    ) -> crate::ClientResult<()>
+    where
+        S: Fn(&[MessageQueue], &Message, &T) -> Option<MessageQueue> + Send + Sync + 'static,
+        T: Send + Sync,
+    {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let request_response_future = Arc::new(RequestResponseFuture::new(
+            correlation_id.clone(),
+            timeout,
+            Some(request_callback.clone()),
+        ));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_future_holder = Arc::clone(&self.request_future_holder);
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future.set_send_request_ok(true);
+                return;
+            }
+            if let Some(error) = err {
+                request_response_future.set_cause(Self::request_cause_from_error(error));
+                request_future_holder.fail_request(correlation_id.to_string());
+            }
+        };
+        let _ = self
+            .send_select_impl(
+                Outgoing::Single(msg),
+                selector,
+                arg,
+                CommunicationMode::Async,
+                Some(Arc::new(send_callback)),
+                deadline,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn request_to_queue(
+        &self,
+        mut msg: Message,
+        mq: MessageQueue,
+        timeout: u64,
+    ) -> crate::ClientResult<Box<StoredMessage>> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let begin_timestamp = Instant::now();
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let request_response_future = Arc::new(RequestResponseFuture::new(correlation_id.clone(), timeout, None));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_response_future_inner = request_response_future.clone();
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future_inner.set_send_request_ok(true);
+                return;
+            }
+            if let Some(error) = err {
+                request_response_future_inner.set_send_request_ok(false);
+                request_response_future_inner.put_response_message(None);
+                request_response_future_inner.set_cause(Self::request_cause_from_error(error));
+            }
+        };
+        let topic = msg.topic().clone();
+        let runtime = self.runtime_snapshot();
+        let send_result = self
+            .send_kernel_impl_with_runtime(
+                &mut Outgoing::Single(msg),
+                &mq,
+                CommunicationMode::Async,
+                Some(Arc::new(send_callback)),
+                None,
+                deadline,
+                &runtime,
+            )
+            .await
+            .map_err(|input| producer_retry_input_error(input, None));
+        if let Err(error) = send_result {
+            self.request_future_holder.remove_request(correlation_id.as_str()).await;
+            return Err(error);
+        }
+        let cost = begin_timestamp.elapsed().as_millis() as u64;
+        let remaining_timeout = match Self::remaining_request_timeout(timeout, cost) {
+            Ok(remaining_timeout) => remaining_timeout,
+            Err(error) => {
+                self.request_future_holder.remove_request(correlation_id.as_str()).await;
+                return Err(error);
+            }
+        };
+        let result = self
+            .wait_response(&topic, timeout, request_response_future, remaining_timeout)
+            .await;
+
+        self.request_future_holder.remove_request(correlation_id.as_str()).await;
+        result
+    }
+
+    pub async fn request_to_queue_with_callback(
+        &self,
+        mut msg: Message,
+        mq: MessageQueue,
+        request_callback: RequestCallbackFn,
+        timeout: u64,
+    ) -> crate::ClientResult<()> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let request_response_future = Arc::new(RequestResponseFuture::new(
+            correlation_id.clone(),
+            timeout,
+            Some(request_callback.clone()),
+        ));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_future_holder = Arc::clone(&self.request_future_holder);
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future.set_send_request_ok(true);
+                return;
+            }
+            if let Some(error) = err {
+                request_response_future.set_cause(Self::request_cause_from_error(error));
+                request_future_holder.fail_request(correlation_id.to_string());
+            }
+        };
+        let runtime = self.runtime_snapshot();
+        let _ = self
+            .send_kernel_impl_with_runtime(
+                &mut Outgoing::Single(msg),
+                &mq,
+                CommunicationMode::Async,
+                Some(Arc::new(send_callback)),
+                None,
+                deadline,
+                &runtime,
+            )
+            .await
+            .map_err(|input| producer_retry_input_error(input, None))?;
+        Ok(())
+    }
+
+    pub async fn request_with_callback(
+        &self,
+        mut msg: Message,
+        request_callback: RequestCallbackFn,
+        timeout: u64,
+    ) -> crate::ClientResult<()> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let request_response_future = Arc::new(RequestResponseFuture::new(
+            correlation_id.clone(),
+            timeout,
+            Some(request_callback.clone()),
+        ));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_future_holder = Arc::clone(&self.request_future_holder);
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future.set_send_request_ok(true);
+                request_response_future.execute_request_callback();
+                return;
+            }
+            if let Some(error) = err {
+                request_response_future.set_cause(Self::request_cause_from_error(error));
+                request_future_holder.fail_request(correlation_id.to_string());
+            }
+        };
+        self.send_default_impl(
+            &mut Outgoing::Single(msg),
+            CommunicationMode::Async,
+            Some(Arc::new(send_callback)),
+            deadline,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn request(&self, mut msg: Message, timeout: u64) -> crate::ClientResult<Box<StoredMessage>> {
+        let deadline = RequestDeadline::from_timeout_millis(timeout);
+        let begin_timestamp = Instant::now();
+        self.prepare_send_request(&mut msg, timeout).await?;
+        let correlation_id = Self::request_correlation_id(&msg)?;
+        let topic = msg.topic().clone();
+        let request_response_future = Arc::new(RequestResponseFuture::new(correlation_id.clone(), timeout, None));
+        self.request_future_holder
+            .put_request(correlation_id.to_string(), request_response_future.clone())
+            .await;
+        let request_response_future_inner = request_response_future.clone();
+        let send_callback = move |result: Option<&SendResult>, err: Option<&ClientError>| {
+            if result.is_some() {
+                request_response_future_inner.set_send_request_ok(true);
+                return;
+            }
+            if let Some(error) = err {
+                //request_response_future_inner.set_send_request_ok(false);
+                request_response_future_inner.put_response_message(None);
+                request_response_future_inner.set_cause(Self::request_cause_from_error(error));
+            }
+        };
+        let send_result = self
+            .send_default_impl(
+                &mut Outgoing::Single(msg),
+                CommunicationMode::Async,
+                Some(Arc::new(send_callback)),
+                deadline,
+            )
+            .await;
+        if let Err(error) = send_result {
+            self.request_future_holder.remove_request(correlation_id.as_str()).await;
+            return Err(error);
+        }
+
+        let cost = begin_timestamp.elapsed().as_millis() as u64;
+        let remaining_timeout = match Self::remaining_request_timeout(timeout, cost) {
+            Ok(remaining_timeout) => remaining_timeout,
+            Err(error) => {
+                self.request_future_holder.remove_request(correlation_id.as_str()).await;
+                return Err(error);
+            }
+        };
+
+        let result = self
+            .wait_response(&topic, timeout, request_response_future, remaining_timeout)
+            .await;
+
+        self.request_future_holder.remove_request(correlation_id.as_str()).await;
+        result
+    }
+
+    pub(super) async fn wait_response(
+        &self,
+        topic: &CheetahString,
+        timeout: u64,
+        request_response_future: Arc<RequestResponseFuture>,
+        remaining_timeout: u64,
+    ) -> crate::ClientResult<Box<StoredMessage>> {
+        let response_message = request_response_future
+            .wait_response_message(Duration::from_millis(remaining_timeout))
+            .await;
+
+        if let Some(response_message) = response_message {
+            Ok(response_message)
+        } else if request_response_future.is_send_request_ok().await {
+            Err(crate::ClientError::timeout("send request message", timeout))
+        } else {
+            Err(mq_client_err!(format!(
+                "send request message to <{}> fail, {}",
+                topic,
+                request_response_future
+                    .get_cause()
+                    .map_or("".to_string(), |cause| { cause.to_string() })
+            )))
+        }
+    }
+
+    pub(super) async fn prepare_send_request(&self, msg: &mut Message, timeout: u64) -> crate::ClientResult<()> {
+        let correlation_id = CorrelationIdUtil::create_correlation_id();
+        let client_instance = self.client_instance()?;
+        let request_client_id = client_instance.client_id.clone();
+        for (key, value) in [
+            (MessageConst::PROPERTY_CORRELATION_ID, correlation_id.as_str()),
+            (
+                MessageConst::PROPERTY_MESSAGE_REPLY_TO_CLIENT,
+                request_client_id.as_str(),
+            ),
+            (MessageConst::PROPERTY_MESSAGE_TTL, &timeout.to_string()),
+        ] {
+            msg.properties_mut()
+                .set(key, value)
+                .map_err(Validators::invalid_properties)?;
+        }
+        let has_route_data = client_instance.topic_route_table.contains_key(msg.topic().as_str());
+        if !has_route_data {
+            let begin_timestamp = Instant::now();
+            self.try_to_find_topic_publish_info(msg.topic()).await;
+            client_instance.send_heartbeat_to_all_broker_with_lock().await;
+            let cost = begin_timestamp.elapsed().as_millis() as u64;
+            if cost > 500 {
+                warn!(
+                    topic = %msg.topic(),
+                    elapsed_ms = cost,
+                    "prepare send request slow"
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+#[allow(unused_must_use)]
+#[allow(unused_assignments)]
+impl DefaultMQProducerImpl {
+    pub async fn recall_message(
+        &self,
+        topic: impl Into<CheetahString>,
+        recall_handle: impl Into<CheetahString>,
+    ) -> crate::ClientResult<String> {
+        let topic = topic.into();
+        let recall_handle = recall_handle.into();
+
+        self.make_sure_state_ok()?;
+        Validators::check_topic(&topic)?;
+
+        if recall_handle.is_empty() {
+            return Err(mq_client_err!("Recall handle cannot be empty"));
+        }
+
+        if NamespaceUtil::is_retry_topic(&topic) || NamespaceUtil::is_dlq_topic(&topic) {
+            return Err(mq_client_err!("topic is not supported"));
+        }
+
+        let handle_entity = RecallMessageHandle::decode_handle(&recall_handle).map_err(ClientError::from_error)?;
+
+        self.try_to_find_topic_publish_info(&topic).await;
+
+        let broker_name_cs = CheetahString::from_slice(handle_entity.broker_name());
+        let runtime = self.runtime_snapshot();
+        let client_instance = self.client_instance()?;
+        let mut broker_addr = client_instance.find_broker_address_in_publish(&broker_name_cs);
+
+        if broker_addr.is_none() {
+            broker_addr = client_instance.find_broker_addr_by_topic(&topic).await;
+        }
+
+        let broker_addr = broker_addr.ok_or_else(|| {
+            warn!(
+                "Can't find broker service address for broker: {}",
+                handle_entity.broker_name()
+            );
+            mq_client_err!("The broker service address not found")
+        })?;
+
+        let mut request_header = RecallMessageRequestHeader::new(
+            topic,
+            recall_handle,
+            Some(runtime.producer_config.producer_group().clone()),
+        );
+
+        request_header.topic_request_header = Some(TopicRequestHeader {
+            rpc_request_header: Some(RpcRequestHeader {
+                broker_name: Some(broker_name_cs.clone()),
+                namespace: None,
+                namespaced: None,
+                oneway: None,
+            }),
+            lo: None,
+        });
+
+        client_instance
+            .get_mq_client_api_impl()?
+            .recall_message(
+                &broker_addr,
+                request_header,
+                runtime.producer_config.send_msg_timeout() as u64,
+            )
+            .await
+    }
+}
+
+pub(crate) struct DefaultServiceDetector {
+    pub(super) client_instance: Weak<MQClientInstance>,
+    pub(super) topic_publish_info_table: Arc<DashMap<CheetahString /* topic */, TopicPublishInfoSnapshot>>,
+}
+
+impl BrokerReachabilityProbe for DefaultServiceDetector {
+    async fn detect(&self, endpoint: &str, timeout_millis: u64) -> bool {
+        let topic = match self
+            .topic_publish_info_table
+            .iter()
+            .next()
+            .map(|entry| entry.key().clone())
+        {
+            Some(t) => t,
+            None => return false,
+        };
+
+        let mq = MessageQueue::from_parts(topic.as_str(), endpoint, 0);
+        let Some(client_instance) = self.client_instance.upgrade() else {
+            return false;
+        };
+
+        let result = tokio::time::timeout(Duration::from_millis(timeout_millis), async move {
+            match client_instance.mq_client_api_impl.load_full() {
+                Some(api) => api.get_max_offset(endpoint, &mq, timeout_millis).await.is_ok(),
+                None => false,
+            }
+        })
+        .await;
+
+        matches!(result, Ok(true))
+    }
+}
+
+pub(crate) struct DefaultResolver {
+    pub(super) client_instance: Weak<MQClientInstance>,
+}
+
+impl BrokerEndpointResolver for DefaultResolver {
+    async fn resolve(&self, name: &CheetahString) -> Option<CheetahString> {
+        self.client_instance
+            .upgrade()
+            .and_then(|client_instance| client_instance.find_broker_address_in_publish(name))
+    }
+}

@@ -1,0 +1,203 @@
+// Copyright 2023 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Timeout handling utilities for async operations.
+//!
+//! This module provides utilities for handling timeouts in async operations
+//! using Tokio's time utilities, providing better ergonomics and error handling
+//! than manual timeout tracking.
+
+use std::future::Future;
+use std::time::Duration;
+
+use crate::ClientError;
+use crate::ClientResult;
+use tokio::time::timeout;
+
+/// Applies a timeout of `duration` to `future` and returns its result.
+///
+/// # Errors
+///
+/// Forwards errors returned by `future`. If the timeout elapses, returns a
+/// [`crate::ClientError`] with the `CORE_OPERATION_TIMED_OUT` descriptor.
+pub async fn with_timeout<F, T>(duration: Duration, future: F) -> ClientResult<T>
+where
+    F: Future<Output = ClientResult<T>>,
+{
+    timeout(duration, future)
+        .await
+        .map_err(|_| ClientError::timeout("async operation", duration.as_millis() as u64))?
+}
+
+/// Applies a timeout with a custom operation name for better error messages.
+///
+/// # Arguments
+///
+/// * `operation` - Name of the operation for error reporting
+/// * `duration` - The maximum time to wait
+/// * `future` - The future operation to execute
+///
+/// # Returns
+///
+/// * `ClientResult<T>` - The result of the operation or a timeout error
+pub async fn with_timeout_named<F, T>(operation: &'static str, duration: Duration, future: F) -> ClientResult<T>
+where
+    F: Future<Output = ClientResult<T>>,
+{
+    timeout(duration, future)
+        .await
+        .map_err(|_| ClientError::timeout(operation, duration.as_millis() as u64))?
+}
+
+/// Applies a timeout specified in milliseconds.
+///
+/// # Arguments
+///
+/// * `operation` - Name of the operation for error reporting
+/// * `timeout_ms` - The timeout in milliseconds
+/// * `future` - The future operation to execute
+///
+/// # Returns
+///
+/// * `ClientResult<T>` - The result of the operation or a timeout error
+pub async fn with_timeout_millis<F, T>(operation: &'static str, timeout_ms: u64, future: F) -> ClientResult<T>
+where
+    F: Future<Output = ClientResult<T>>,
+{
+    with_timeout_named(operation, Duration::from_millis(timeout_ms), future).await
+}
+
+/// Awaits the supplied futures in input order under a single timeout.
+///
+/// Each future is polled only after the preceding futures succeed. If all
+/// succeed, the returned vector contains their values in input order.
+///
+/// # Errors
+///
+/// Returns the first error from a future or a timeout error if the shared
+/// timeout expires. Neither case returns a partial vector.
+pub async fn with_timeout_all<F, T>(duration: Duration, futures: Vec<F>) -> ClientResult<Vec<T>>
+where
+    F: Future<Output = ClientResult<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    let joined = async move {
+        let mut results = Vec::with_capacity(futures.len());
+        for future in futures {
+            results.push(future.await?);
+        }
+        ClientResult::Ok(results)
+    };
+
+    with_timeout(duration, joined).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn test_with_timeout_success() {
+        async fn quick_operation() -> ClientResult<String> {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Ok("Success".to_string())
+        }
+
+        let result = with_timeout(Duration::from_millis(100), quick_operation()).await;
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "Success");
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_failure() {
+        async fn slow_operation() -> ClientResult<String> {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok("Success".to_string())
+        }
+
+        let result = with_timeout(Duration::from_millis(50), slow_operation()).await;
+        assert!(result.is_err());
+        assert!(result.unwrap_err().is(&rocketmq_error::CORE_OPERATION_TIMED_OUT));
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_named() {
+        async fn slow_operation() -> ClientResult<String> {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok("Success".to_string())
+        }
+
+        let result = with_timeout_named("test_operation", Duration::from_millis(50), slow_operation()).await;
+        assert!(result.is_err());
+        assert!(result.unwrap_err().is(&rocketmq_error::CORE_OPERATION_TIMED_OUT));
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_millis() {
+        async fn quick_operation() -> ClientResult<String> {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Ok("Success".to_string())
+        }
+
+        let result = with_timeout_millis("test", 100, quick_operation()).await;
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "Success");
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_all_success() {
+        async fn operation(id: usize) -> ClientResult<usize> {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Ok(id)
+        }
+
+        let futures = vec![operation(1), operation(2), operation(3)];
+        let result = with_timeout_all(Duration::from_millis(100), futures).await;
+
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), vec![1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_all_timeout() {
+        async fn slow_operation(id: usize) -> ClientResult<usize> {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(id)
+        }
+
+        let futures = vec![slow_operation(1), slow_operation(2), slow_operation(3)];
+        let result = with_timeout_all(Duration::from_millis(50), futures).await;
+
+        assert!(result.is_err());
+        assert!(result.unwrap_err().is(&rocketmq_error::CORE_OPERATION_TIMED_OUT));
+    }
+
+    #[tokio::test]
+    async fn test_with_timeout_propagates_error() {
+        async fn failing_operation() -> ClientResult<String> {
+            Err(ClientError::invalid_state(
+                "ready test operation",
+                "failed test operation",
+            ))
+        }
+
+        let result = with_timeout(Duration::from_millis(100), failing_operation()).await;
+        assert!(result.is_err());
+        assert!(
+            result.unwrap_err().is(&rocketmq_error::CLIENT_LIFECYCLE_INVALID_STATE),
+            "expected client invalid state error"
+        );
+    }
+}

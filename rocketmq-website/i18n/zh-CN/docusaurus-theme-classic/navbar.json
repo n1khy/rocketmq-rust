@@ -1,0 +1,45 @@
+{
+  "title": {
+    "message": "RocketMQ-Rust",
+    "description": "The title in the navbar"
+  },
+  "logo.alt": {
+    "message": "RocketMQ-Rust 标志",
+    "description": "The alt text of navbar logo"
+  },
+  "item.label.Documentation": {
+    "message": "文档",
+    "description": "Navbar item with label Documentation"
+  },
+  "item.label.Release Notes": {
+    "message": "发布说明",
+    "description": "Navbar item with label Release Notes"
+  },
+  "item.label.Contribute": {
+    "message": "贡献",
+    "description": "Navbar item with label Contribute"
+  },
+  "item.label.Author": {
+    "message": "作者",
+    "description": "Navbar item with label Author"
+  },
+  "item.label.GitHub": {
+    "message": "GitHub",
+    "description": "Navbar item with label GitHub"
+  },
+  "item.label.Docs": {
+    "message": "文档"
+  },
+  "item.label.Architecture": {
+    "message": "架构"
+  },
+  "item.label.Examples": {
+    "message": "示例"
+  },
+  "item.label.Community": {
+    "message": "社区"
+  },
+  "item.label.Help us translate": {
+    "message": "帮助翻译"
+  }
+}

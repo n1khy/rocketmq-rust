@@ -1,0 +1,82 @@
+---
+source: src/tools.rs
+expression: response
+---
+{
+  "after": {
+    "broker-a": {
+      "kind": "present",
+      "value": {
+        "message_type": "NORMAL",
+        "order": false,
+        "perm": 6,
+        "read_queue_nums": 8,
+        "write_queue_nums": 8
+      },
+      "version": 1
+    }
+  },
+  "before": {
+    "broker-a": {
+      "kind": "absent"
+    }
+  },
+  "cluster": "cluster-a",
+  "error_code": "partial_apply",
+  "invocation_id": 42,
+  "mode": "execute",
+  "operation": "topic_upsert",
+  "plan_digest": null,
+  "requested": {
+    "message_type": "NORMAL",
+    "order": false,
+    "perm": 6,
+    "read_queue_nums": 8,
+    "write_queue_nums": 8
+  },
+  "schema_version": "rocketmq-mcp-mutation.v1",
+  "status": "partial",
+  "target": {
+    "brokers": [
+      "broker-a"
+    ],
+    "topic": "orders"
+  },
+  "targets": [
+    {
+      "after": {
+        "kind": "present",
+        "value": {
+          "message_type": "NORMAL",
+          "order": false,
+          "perm": 6,
+          "read_queue_nums": 8,
+          "write_queue_nums": 8
+        },
+        "version": 1
+      },
+      "applied": true,
+      "before": {
+        "kind": "absent"
+      },
+      "changed": true,
+      "failure": "order_reconciliation_failed",
+      "persistence": "persisted",
+      "requested": {
+        "message_type": "NORMAL",
+        "order": false,
+        "perm": 6,
+        "read_queue_nums": 8,
+        "write_queue_nums": 8
+      },
+      "retryable": false,
+      "target": {
+        "broker_name": "broker-a"
+      },
+      "verification": "verified"
+    }
+  ],
+  "warnings": [
+    "topic order configuration was not reconciled"
+  ]
+}

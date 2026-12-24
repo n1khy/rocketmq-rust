@@ -1,0 +1,66 @@
+/*
+ * Homepage shell. The page is dark in both colour modes, so the tokens below are
+ * self-contained instead of following [data-theme]; every section under
+ * components/home reads them.
+ */
+
+.home {
+  /* Matches the fixed .navbar height in css/custom.css. */
+  --home-nav-height: 72px;
+
+  --home-bg: #05060b;
+  --home-surface: rgba(15, 19, 33, 0.72);
+  --home-surface-solid: #0c0f1b;
+  --home-border: rgba(150, 166, 214, 0.14);
+  --home-border-strong: rgba(150, 166, 214, 0.28);
+  --home-text: #f4f6fb;
+  --home-muted: #9ba4b9;
+  /* Lightest tone that still clears 4.5:1 on the page background. */
+  --home-faint: #7a849c;
+
+  --home-orange: #ff7a26;
+  --home-amber: #ffb86b;
+  --home-violet: #9872ff;
+  --home-cyan: #42d0f0;
+  --home-green: #34d399;
+  --home-rose: #fb7185;
+
+  --home-font-display: 'Sora', 'Manrope', system-ui, sans-serif;
+  --home-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', monospace;
+
+  /* Keep Infima-driven elements readable when the site is in light mode. */
+  --ifm-font-color-base: var(--home-text);
+  --ifm-heading-color: var(--home-text);
+  --ifm-link-color: var(--home-amber);
+  --ifm-link-hover-color: #ffd9a8;
+  --ifm-code-background: transparent;
+
+  position: relative;
+  overflow-x: clip;
+  background: var(--home-bg);
+  color: var(--home-text);
+  color-scheme: dark;
+}
+
+/* Reading progress, pinned above the navbar. */
+.progress {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: calc(var(--ifm-z-index-fixed) + 1);
+  height: 2px;
+  background: linear-gradient(90deg, var(--home-amber), var(--home-orange) 35%, #f2468c 68%, var(--home-violet));
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.main {
+  position: relative;
+}
+
+/* Anchor targets clear the sticky navbar. */
+.main > section {
+  scroll-margin-top: var(--home-nav-height);
+}

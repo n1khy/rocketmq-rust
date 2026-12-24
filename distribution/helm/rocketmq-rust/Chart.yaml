@@ -1,0 +1,10 @@
+apiVersion: v2
+name: rocketmq-rust
+description: Controller-aware development and production HA deployment assets for RocketMQ Rust
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.32.0-0"
+annotations:
+  rocketmqrust.com/architecture-milestone: P0-04
+  rocketmqrust.com/image-policy: local-tag-or-immutable-digest

@@ -1,0 +1,448 @@
+// Copyright 2026 The RocketMQ Rust Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use super::*;
+use rocketmq_protocol::code::response_code::ResponseCode;
+use rocketmq_protocol::protocol::header::message_operation_header::send_message_response_header::SendMessageResponseHeader;
+use rocketmq_runtime::RuntimeContext;
+use rocketmq_runtime::ShutdownDeadline;
+use rocketmq_transport::api::AdmissionController;
+use rocketmq_transport::api::AdmissionLimits;
+use rocketmq_transport::test_support::SessionTransportServer;
+use rocketmq_transport::test_support::SessionTransportServerConfig;
+
+struct TargetedRouteFixture {
+    processor: Arc<ProducerRoutePreparationProcessor>,
+    producer: DefaultMQProducerImpl,
+    instance: Arc<MQClientInstance>,
+    runtime: Arc<ClientRuntime>,
+    server: Arc<SessionTransportServer>,
+    server_runtime: RuntimeContext,
+}
+
+impl TargetedRouteFixture {
+    async fn start() -> Self {
+        Self::start_with_hook(None).await
+    }
+
+    async fn start_with_hook(hook: Option<Arc<dyn SendMessageHook>>) -> Self {
+        let server_runtime = RuntimeContext::from_current("targeted-producer-route-test");
+        let processor = Arc::new(ProducerRoutePreparationProcessor::default());
+        let server = SessionTransportServer::bind(
+            server_runtime.service_context("route-server"),
+            SessionTransportServerConfig::loopback(),
+            processor.clone(),
+            Arc::new(AdmissionController::new(AdmissionLimits::default())),
+        )
+        .await
+        .expect("bind route server");
+        let address = CheetahString::from_string(server.local_addr().to_string());
+        processor
+            .responses
+            .lock()
+            .unwrap()
+            .push_back(producer_route_response("broker-a", 8, &address));
+        server.start().expect("start route server");
+
+        let runtime = test_runtime();
+        let config = ClientConfig {
+            vip_channel_enabled: false,
+            ..ClientConfig::default()
+        };
+        let instance = MQClientInstance::new_arc(
+            config.clone(),
+            0,
+            "targeted-route-client",
+            None,
+            runtime.component("instance"),
+            runtime.telemetry_handle().clone(),
+            runtime.pool().request_future_holder(),
+        );
+        let api = instance.get_mq_client_api_impl().unwrap();
+        api.update_name_server_address_list_sync(address.as_str());
+        api.start().await.unwrap();
+        let configured = DefaultMQProducer::builder(runtime.clone())
+            .producer_group("targeted-route-group")
+            .build();
+        let producer = DefaultMQProducerImpl::new(
+            runtime.clone(),
+            config,
+            configured.producer_config_snapshot().as_ref().clone(),
+            None,
+        );
+        if let Some(hook) = hook {
+            producer.register_send_message_hook(hook);
+            producer.freeze_hook_lists();
+        }
+        producer.store_state(ProducerState::Running, Ordering::SeqCst);
+        producer.set_service_state(ServiceState::Running);
+        producer.bind_client_instance(&instance).unwrap();
+        Self {
+            processor,
+            producer,
+            instance,
+            runtime,
+            server,
+            server_runtime,
+        }
+    }
+
+    fn accept_send(&self, queue_id: i32) {
+        let mut response = RemotingCommand::create_success_response_command_with_header(
+            SendMessageResponseHeader::new("targeted-message-id".into(), queue_id, 1, None, None, None),
+        );
+        response.try_make_custom_header_to_net().unwrap();
+        self.processor.primary_responses.lock().unwrap().push_back(response);
+    }
+
+    async fn send(&self, broker: &str, timeout: u64) -> crate::ClientResult<Option<SendResult>> {
+        self.producer
+            .sync_send_with_message_queue_timeout(
+                Message::builder()
+                    .topic("targeted-topic")
+                    .body_slice(b"route fixture")
+                    .build_unchecked()
+                    .into(),
+                MessageQueue::from_parts("targeted-topic", broker, 2),
+                timeout,
+            )
+            .await
+    }
+
+    async fn shutdown(self) {
+        self.instance.shutdown().await;
+        self.runtime.shutdown().await.assert_no_task_leak().unwrap();
+        self.server
+            .shutdown_until(ShutdownDeadline::after(Duration::from_secs(5)))
+            .await
+            .assert_no_task_leak()
+            .unwrap();
+        self.server_runtime
+            .shutdown_tasks(Duration::from_secs(5))
+            .await
+            .assert_no_task_leak()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn send_results_use_the_producer_namespace_even_on_a_shared_client() {
+    let fixture = TargetedRouteFixture::start().await;
+    let mut runtime = fixture.producer.runtime_snapshot().as_ref().clone();
+    runtime.client_config.set_namespace("tenant".into());
+    let topic = runtime.client_config.with_namespace("Orders");
+    let queue = MessageQueue::from_parts(topic.clone(), "broker-a", 2);
+    let mut receipts = Vec::new();
+
+    for mode in [CommunicationMode::Sync, CommunicationMode::Async] {
+        fixture.accept_send(2);
+        let mut msg = Outgoing::Single(
+            Message::builder()
+                .topic(topic.clone())
+                .body_slice(b"order")
+                .build_unchecked(),
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let callback: ArcSendCallback = Arc::new(move |result: Option<&SendResult>, _: Option<&ClientError>| {
+            tx.try_send(result.cloned()).unwrap();
+        });
+        let result = fixture
+            .producer
+            .send_kernel_impl_with_runtime(
+                &mut msg,
+                &queue,
+                mode,
+                (mode == CommunicationMode::Async).then_some(callback),
+                None,
+                RequestDeadline::from_timeout_millis(2_000),
+                &runtime,
+            )
+            .await
+            .unwrap();
+        let receipt = match result {
+            Some(result) => result,
+            None => tokio::time::timeout(Duration::from_secs(2), rx.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap(),
+        };
+        receipts.push(receipt.message_queue.unwrap());
+    }
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+    assert_eq!(
+        *processor.topics.lock().unwrap(),
+        [CheetahString::from("tenant%Orders")]
+    );
+    assert_eq!(receipts, vec![MessageQueue::from_parts("Orders", "broker-a", 2); 2]);
+}
+
+#[tokio::test]
+async fn targeted_queue_send_loads_a_cold_route_and_reuses_the_cached_address() {
+    let fixture = TargetedRouteFixture::start().await;
+    fixture.accept_send(2);
+    fixture.accept_send(2);
+    let first = fixture.send("broker-a", 2_000).await;
+    let second = fixture.send("broker-a", 2_000).await;
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+
+    for result in [first, second] {
+        let result = result
+            .expect("targeted send succeeds without a prior discovery call")
+            .unwrap();
+        assert_eq!(result.send_status, SendStatus::SendOk);
+        assert_eq!(
+            result.message_queue,
+            Some(MessageQueue::from_parts("targeted-topic", "broker-a", 2))
+        );
+    }
+    assert_eq!(processor.primary_sends.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *processor.topics.lock().unwrap(),
+        [CheetahString::from("targeted-topic")]
+    );
+}
+
+#[tokio::test]
+async fn targeted_queue_send_does_not_switch_to_an_unrequested_broker() {
+    let fixture = TargetedRouteFixture::start().await;
+    let result = fixture.send("missing-broker", 2_000).await;
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+
+    assert!(result.is_err());
+    assert_eq!(processor.primary_sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        *processor.topics.lock().unwrap(),
+        [CheetahString::from("targeted-topic")]
+    );
+}
+
+#[tokio::test]
+async fn targeted_queue_send_does_not_query_or_send_after_its_deadline() {
+    let fixture = TargetedRouteFixture::start().await;
+    let result = fixture.send("broker-a", 0).await;
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+
+    assert!(result.is_err());
+    assert_eq!(processor.primary_sends.load(Ordering::SeqCst), 0);
+    assert!(processor.topics.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn targeted_queue_send_propagates_route_failure_without_retrying() {
+    let fixture = TargetedRouteFixture::start().await;
+    *fixture.processor.responses.lock().unwrap() = [RemotingCommand::create_response_command_with_code(
+        ResponseCode::SystemError,
+    )]
+    .into_iter()
+    .collect();
+    let result = fixture.send("broker-a", 2_000).await;
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+
+    assert!(result.is_err());
+    assert_eq!(processor.primary_sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        *processor.topics.lock().unwrap(),
+        [CheetahString::from("targeted-topic")]
+    );
+}
+
+#[tokio::test]
+async fn targeted_queue_send_does_not_add_route_attempts_to_the_automatic_retry_path() {
+    let fixture = TargetedRouteFixture::start().await;
+    let message = Message::builder()
+        .topic("targeted-topic")
+        .body_slice(b"route fixture")
+        .build_unchecked();
+    let result = fixture
+        .producer
+        .send_kernel_impl_with_runtime(
+            &mut Outgoing::Single(message),
+            &MessageQueue::from_parts("targeted-topic", "broker-a", 2),
+            CommunicationMode::Sync,
+            None,
+            Some(&Arc::new(TopicPublishInfo::new())),
+            RequestDeadline::from_timeout_millis(2_000),
+            &fixture.producer.runtime_snapshot(),
+        )
+        .await;
+    let processor = fixture.processor.clone();
+    fixture.shutdown().await;
+
+    assert!(matches!(result, Err(RetryInput::RouteUnavailable)));
+    assert_eq!(processor.primary_sends.load(Ordering::SeqCst), 0);
+    assert!(processor.topics.lock().unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct RetryRouteHook {
+    before: std::sync::Mutex<Vec<MessageQueue>>,
+    after: std::sync::Mutex<Vec<(MessageQueue, CheetahString)>>,
+}
+
+impl SendMessageHook for RetryRouteHook {
+    fn hook_name(&self) -> &'static str {
+        "retry-route"
+    }
+
+    fn send_message_before(&self, context: &Option<SendMessageContext<'_>>) {
+        self.before
+            .lock()
+            .unwrap()
+            .push(context.as_ref().unwrap().mq.unwrap().clone());
+    }
+
+    fn send_message_after(&self, context: &Option<SendMessageContext<'_>>) {
+        let context = context.as_ref().unwrap();
+        assert_eq!(context.send_result.unwrap().message_queue.as_ref(), context.mq);
+        self.after
+            .lock()
+            .unwrap()
+            .push((context.mq.unwrap().clone(), context.broker_addr.clone().unwrap()));
+    }
+}
+
+#[tokio::test]
+async fn async_retry_switches_the_serialized_route_before_delivering_to_the_second_broker() {
+    use rocketmq_protocol::code::request_code::RequestCode;
+    use rocketmq_protocol::protocol::header::message_operation_header::send_message_request_header::parse_request_header;
+    use rocketmq_protocol::protocol::header::message_operation_header::TopicRequestHeaderTrait;
+
+    let hook = Arc::new(RetryRouteHook::default());
+    let fixture = TargetedRouteFixture::start_with_hook(Some(hook.clone())).await;
+    let second_processor = Arc::new(ProducerRoutePreparationProcessor::default());
+    let second_server = SessionTransportServer::bind(
+        fixture.server_runtime.service_context("second-broker"),
+        SessionTransportServerConfig::loopback(),
+        second_processor.clone(),
+        Arc::new(AdmissionController::new(AdmissionLimits::default())),
+    )
+    .await
+    .unwrap();
+    second_server.start().unwrap();
+    fixture
+        .processor
+        .responses
+        .lock()
+        .unwrap()
+        .push_back(producer_route_response(
+            "broker-b",
+            8,
+            &second_server.local_addr().to_string().into(),
+        ));
+    for topic in ["targeted-topic", "alternate-route"] {
+        fixture
+            .instance
+            .refresh_topic_route_info_once(&topic.into(), RequestDeadline::from_timeout_millis(2000))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    fixture
+        .processor
+        .primary_responses
+        .lock()
+        .unwrap()
+        .push_back(RemotingCommand::create_response_command_with_code(
+            ResponseCode::SystemError,
+        ));
+    let mut ack = RemotingCommand::create_success_response_command_with_header(SendMessageResponseHeader::new(
+        "offset-id-b".into(),
+        7,
+        91,
+        None,
+        None,
+        None,
+    ));
+    ack.try_make_custom_header_to_net().unwrap();
+    second_processor.primary_responses.lock().unwrap().push_back(ack);
+
+    let queue_a = MessageQueue::from_parts("targeted-topic", "broker-a", 1);
+    let queue_b = MessageQueue::from_parts("targeted-topic", "broker-b", 7);
+    let retry_info = Arc::new(TopicPublishInfo {
+        message_queue_list: vec![queue_b.clone()],
+        ..TopicPublishInfo::new()
+    });
+    let mut msg = Outgoing::Single(
+        Message::builder()
+            .topic("targeted-topic")
+            .tags("gold")
+            .body_slice(b"route-switch")
+            .build_unchecked(),
+    );
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let callback = std::sync::Mutex::new(Some(tx));
+    let callback: ArcSendCallback = Arc::new(move |result: Option<&SendResult>, error: Option<&ClientError>| {
+        let outcome = result.cloned().ok_or_else(|| error.map(ToString::to_string));
+        if let Some(tx) = callback.lock().unwrap().take() {
+            let _ = tx.send(outcome);
+        }
+    });
+    fixture
+        .producer
+        .send_kernel_impl_with_runtime(
+            &mut msg,
+            &queue_a,
+            CommunicationMode::Async,
+            Some(callback),
+            Some(&retry_info),
+            RequestDeadline::from_timeout_millis(2000),
+            &fixture.producer.runtime_snapshot(),
+        )
+        .await
+        .unwrap();
+    let receipt = tokio::time::timeout(Duration::from_secs(2), rx)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt.message_queue.as_ref(), Some(&queue_b));
+    assert_eq!(receipt.offset_msg_id.as_deref(), Some("offset-id-b"));
+    assert_eq!(receipt.queue_offset, 91);
+    assert_eq!(hook.before.lock().unwrap().as_slice(), std::slice::from_ref(&queue_a));
+    assert_eq!(
+        *hook.after.lock().unwrap(),
+        [(queue_b.clone(), second_server.local_addr().to_string().into(),)]
+    );
+    let observed = [&fixture.processor, &second_processor].map(|processor| {
+        let mut requests = processor.send_requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        requests.pop().unwrap()
+    });
+    assert_ne!(observed[0].opaque(), observed[1].opaque());
+    assert_eq!(observed[0].body(), observed[1].body());
+    assert_eq!(observed[0].body().unwrap().as_ref(), b"route-switch");
+    let [first, second] = observed.map(|cmd| parse_request_header(&cmd, RequestCode::from(cmd.code())).unwrap());
+    assert_eq!(first.broker_name(), Some(queue_a.broker_name()));
+    assert_eq!(second.broker_name(), Some(queue_b.broker_name()));
+    assert_eq!((first.queue_id, second.queue_id), (1, 7));
+    assert_eq!(first.properties, second.properties);
+    let properties = first.properties.unwrap();
+    assert!(properties.as_str().contains("TAGS\x01gold\x02"));
+    assert!(properties.as_str().contains(receipt.msg_id.unwrap().as_str()));
+    second_server
+        .shutdown_until(ShutdownDeadline::after(Duration::from_secs(5)))
+        .await
+        .assert_no_task_leak()
+        .unwrap();
+    fixture.shutdown().await;
+}
+
+#[path = "accumulator_cancellation.rs"]
+mod accumulator_cancellation;
